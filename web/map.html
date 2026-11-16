@@ -1,29 +1,41 @@
 <!DOCTYPE html>
 <html lang="fr">
+
+
 <head>
+
 <meta charset="utf-8">
-<title>IsochroneMap</title>
+<title>Carte isochrone</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
 <style>
   html, body { height: 100%; margin: 0; font-family: Arial, sans-serif; }
   body { display: flex; flex-direction: column; }
   #map { flex: 1; cursor: crosshair; }
+  .leaflet-tile { outline: 1px solid transparent; }
+  .leaflet-container img.leaflet-tile { mix-blend-mode: normal; }
   #tip { position: fixed; display: none; pointer-events: none; z-index: 2000; background: #fff; border: 1px solid #000; padding: 2px 5px; font-size: 12px; }
   input:focus { outline: none; }
   .leaflet-container:focus, .leaflet-container *:focus { outline: none !important; }
 </style>
+
 </head>
+
+
 <body>
+
 <div style="margin-left: 10px; margin-bottom: 6px;">
   <label style="display: inline-block; width: 95px;">Départ :</label>
   <input id="addr" size="70" style="font-size: 12px">
   <button id="go">Chercher</button>
 </div>
+
 <div style="margin-left: 10px; margin-bottom: 6px;">
   <label style="display: inline-block; width: 95px;">Destination :</label>
   <input id="dest" size="70" style="font-size: 12px">
   <button id="godest">Chercher</button>
 </div>
+
 <div style="margin-left: 10px; margin-bottom: 10px;">
   <label style="display: inline-block; width: 95px;">Durée (min) :</label>
   <input id="maxd" type="number" min="0" step="2" style="width: 40px; font-size: 12px">
@@ -35,6 +47,7 @@
   <label for="avg" style="margin-left: 15px;">Durée moyenne :</label>
   <input id="avg" type="checkbox" style="vertical-align: middle;">
 </div>
+
 <div style="margin-bottom: 10px;">
   <label for="dept" style="margin-left: 10px;">Départements :</label>
   <input id="dept" type="checkbox" style="vertical-align: middle;">
@@ -43,12 +56,15 @@
   <label for="reg2015" style="margin-left: 15px;">Régions (pre-2015) :</label>
   <input id="reg2015" type="checkbox" style="vertical-align: middle;">
 </div>
+
 <div id="status"></div>
 <div id="info"></div>
 <div id="map"></div>
 <div id="tip"></div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
+
 const LAT_REF = 48.584972694523586;
 const LS = 5 / 111.195;
 const LO = 5 / (111.195 * Math.cos(LAT_REF * Math.PI / 180));
@@ -57,29 +73,32 @@ const AVERAGE_CELLS=[[941,30,449.5],[941,37,416.5],[941,39,412.9],[942,29,439.0]
 const AVERAGE_LOW=189.0;
 const AVERAGE_HIGH=505.6;
 const NPY = '../data/cache/full_5km.npy';
-
-const map = L.map('map', { minZoom: 6 }).setView([46.6, 2.5], 6);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap'}).addTo(map);
+const map = L.map('map', { minZoom: 6, zoomSnap: 0.5}).setView([46.6, 2.5], 6.5);
 const canvas = L.canvas();
 const layer = L.layerGroup().addTo(map);
 const averageLayer = L.layerGroup();
-let averageData = null;
+const avgMap = new Map();
 const routeLayer = L.layerGroup().addTo(map);
-map.createPane('adminPane');
-map.getPane('adminPane').style.zIndex = 410;
 const deptLayer = L.layerGroup();
-let deptLoaded = false;
 const regLayer = L.layerGroup();
-let regLoaded = false;
 const reg2015Layer = L.layerGroup();
+const status = document.getElementById('status');
+const info = document.getElementById('info');
+
+let deptLoaded = false;
+let averageData = null;
+let regLoaded = false;
 let reg2015Loaded = false;
 let marker = null, destMarker = null;
 let rowData = null, cols = 0, dataOffset = 0;
 let oMap = new Map(), dMap = new Map();
 let origin = null, destPt = null;
 let drawToken = 0, routeToken = 0;
-const status = document.getElementById('status');
-const info = document.getElementById('info');
+
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap'}).addTo(map);
+map.createPane('adminPane');
+map.getPane('adminPane').style.zIndex = 410;
+
 
 function esc(s) { return String(s).replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c])); }
 function shortAddr(r) {
@@ -271,6 +290,7 @@ async function toggleAverage(checked) {
       averageData = {cells: AVERAGE_CELLS, low: AVERAGE_LOW, high: AVERAGE_HIGH};
     }
     averageLayer.clearLayers();
+    avgMap.clear();
     const {cells, low, high} = averageData;
     for (const [i, j, v] of cells) {
       let color;
@@ -281,8 +301,8 @@ async function toggleAverage(checked) {
         color = 'hsl(' + hue + ',100%,' + Math.max(20 + 21 * Math.min(t * 2.9, 1), 48) + '%)';
       }
       const rectangle = L.rectangle([[(i - 0.5) * LS, (j - 0.5) * LO], [(i + 0.5) * LS, (j + 0.5) * LO]],
-        {renderer: canvas, stroke: map.getZoom() < 6, weight: 1, color, opacity: 0.6, fillColor: color, fillOpacity: 0.6, interactive: true}).addTo(averageLayer);
-      rectangle.bindTooltip(v < 0 ? 'données insuffisantes' : fmt(v));
+        {renderer: canvas, stroke: map.getZoom() < 6, weight: 1, color, opacity: 0.6, fillColor: color, fillOpacity: 0.6, interactive: false}).addTo(averageLayer);
+      avgMap.set(i + ',' + j, v);
     }
     averageLayer.addTo(map);
   } catch (e) {
@@ -413,11 +433,20 @@ map.on('zoomend', () => {
 });
 map.on('mousemove', e => {
   const tip = document.getElementById('tip');
-  if (!rowData || !document.getElementById('hov').checked) { tip.style.display = 'none'; return; }
-  const c = dMap.get(Math.round(e.latlng.lat / LS) + ',' + Math.round(e.latlng.lng / LO));
-  if (c === undefined) { tip.style.display = 'none'; return; }
-  const v = rowData[c];
-  tip.textContent = v === INF ? 'inaccessible' : fmt(v);
+  const avgMode = document.getElementById('avg').checked;
+  if (!document.getElementById('hov').checked || (!avgMode && !rowData)) { tip.style.display = 'none'; return; }
+  const key = Math.round(e.latlng.lat / LS) + ',' + Math.round(e.latlng.lng / LO);
+  let v;
+  if (avgMode) {
+    v = avgMap.get(key);
+    if (v === undefined) { tip.style.display = 'none'; return; }
+    tip.textContent = v < 0 ? 'données insuffisantes' : fmt(v);
+  } else {
+    const c = dMap.get(key);
+    if (c === undefined) { tip.style.display = 'none'; return; }
+    v = rowData[c];
+    tip.textContent = v === INF ? 'inaccessible' : fmt(v);
+  }
   tip.style.left = (e.originalEvent.clientX + 14) + 'px';
   tip.style.top = (e.originalEvent.clientY + 14) + 'px';
   tip.style.display = 'block';
