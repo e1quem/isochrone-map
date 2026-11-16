@@ -1,1 +1,3 @@
-**/.DS_Store
+data/cache/
+data/osm/
+data/osrm/
