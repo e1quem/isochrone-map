@@ -259,6 +259,57 @@ async function draw(lat, lon) {
   showDest();
 }
 
+const BINS = [
+
+  // Initial color scale
+  //[30, '#081d58'], [60, '#253494'], [120, '#225ea8'], [180, '#1d91c0'],
+  //[240, '#41b6c4'], [300, '#7fcdbb'], [360, '#c7e9b4'], [420, '#edf8b1'],
+  //[480, '#ffffd9'], [540, '#fffff3']
+
+  // Color scale, every 15
+  [15,  '#081d58'],
+  [30,  '#172976'],
+  [45,  '#253494'],
+  [60,  '#253f99'],
+  [75,  '#24499e'],
+  [90,  '#2354a3'],
+  [105, '#225ea8'],
+  [120, '#216bae'],
+  [135, '#2078b4'],
+  [150, '#1f85ba'],
+  [165, '#1d91c0'],
+  [180, '#269bc1'],
+  [195, '#2fa4c2'],
+  [210, '#38adc3'],
+  [225, '#41b6c4'],
+  [240, '#51bcc2'],
+  [255, '#60c2c0'],
+  [270, '#70c8be'],
+  [285, '#7fcdbb'],
+  [300, '#91d4ba'],
+  [315, '#a3dbb8'],
+  [330, '#b5e2b6'],
+  [345, '#c7e9b4'],
+  [360, '#d1edb4'],
+  [375, '#daf1b3'],
+  [390, '#e4f5b2'],
+  [405, '#edf8b1'],
+  [420, '#f2fabb'],
+  [435, '#f6fcc5'],
+  [450, '#fbfecf'],
+  [465, '#ffffd9'],
+  [480, '#ffffe0'],
+  [495, '#ffffe6'],
+  [510, '#ffffed'],
+  [525, '#fffff3']
+];
+
+function colorFor(v) {
+  for (const [max, col] of BINS) if (v < max) return col;
+  return '#ffffff';
+}
+
+
 function paint() {
   if (!rowData) return;
   if (document.getElementById('avg').checked) return;
@@ -269,11 +320,13 @@ function paint() {
     const v = rowData[c];
     if (v === INF || v > limit) continue;
     const [i, j] = key.split(',').map(Number);
-    const t = Math.pow(Math.min(v / MAXMIN, 1), 0.72);
-    const hue = (140 - 400 * t + 720) % 360;
-    const light = Math.max(19 + 31 * Math.min(t * 2.9, 1), 40 + 6 * Math.min(v / 60, 1));
+    //const t = Math.pow(Math.min(v / MAXMIN, 1), 0.72);
+    //const hue = (140 - 400 * t + 720) % 360;
+    //const light = Math.max(19 + 31 * Math.min(t * 2.9, 1), 40 + 6 * Math.min(v / 60, 1));
+    const col = colorFor(v); // test
     L.rectangle([[(i - 0.5) * LS, (j - 0.5) * LO], [(i + 0.5) * LS, (j + 0.5) * LO]],
-      {renderer: canvas, stroke: map.getZoom() < 6, weight: 1, color: 'hsl(' + hue + ',100%,' + light + '%)', opacity: 0.6, fillColor: 'hsl(' + hue + ',100%,' + light + '%)', fillOpacity: 0.6, interactive: false}).addTo(layer);
+      //{renderer: canvas, stroke: map.getZoom() < 6, weight: 1, color: 'hsl(' + hue + ',100%,' + light + '%)', opacity: 0.6, fillColor: 'hsl(' + hue + ',100%,' + light + '%)', fillOpacity: 0.6, interactive: false}).addTo(layer);
+      {renderer: canvas, stroke: map.getZoom() < 6, weight: 1, color: col, opacity: 0.6, fillColor: col, fillOpacity: 0.65, interactive: false}).addTo(layer);
   }
 }
 
