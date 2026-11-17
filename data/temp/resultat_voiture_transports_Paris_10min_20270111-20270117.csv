@@ -1,0 +1,16 @@
+stop_id,stop_name,stop_lat,stop_lon,minutes_totales,route_type,jour
+StopPoint:OCEICE-87113001,Paris Est,48.87674200,2.358424000,8,2,lundi
+StopPoint:OCETGV INOUI-87113001,Paris Est,48.87674200,2.358424000,8,2,lundi
+StopPoint:OCETrain TER-87113001,Paris Est,48.87674200,2.358424000,8,2,lundi
+StopPoint:OCECar TER-87113001,Paris Est,48.87674200,2.358424000,8,2,lundi
+StopPoint:OCEOUIGO-87113001,Paris Est,48.87674200,2.358424000,8,2,lundi
+StopPoint:OCELyria-87686006,Paris Gare de Lyon Hall 1 - 2,48.84494500,2.373481000,8,2,lundi
+StopPoint:OCETGV INOUI-87686006,Paris Gare de Lyon Hall 1 - 2,48.84494500,2.373481000,8,2,lundi
+StopPoint:OCEOUIGO-87686006,Paris Gare de Lyon Hall 1 - 2,48.84494500,2.373481000,8,2,lundi
+StopPoint:OCETrain TER-87686006,Paris Gare de Lyon Hall 1 - 2,48.84494500,2.373481000,8,2,lundi
+StopPoint:OCETrain TER-87271007,Paris Gare du Nord,48.88013600,2.354851000,9,2,lundi
+StopPoint:OCETGV INOUI-87271007,Paris Gare du Nord,48.88013600,2.354851000,9,2,lundi
+StopPoint:OCEINTERCITES de nuit-87547000,Paris Austerlitz,48.84228500,2.364891000,9,2,lundi
+StopPoint:OCEINTERCITES-87547000,Paris Austerlitz,48.84228500,2.364891000,9,2,lundi
+StopPoint:OCEINTERCITES-87686667,Paris Bercy Bourg. Pays d'Auv.,48.83921500,2.382791000,10,2,lundi
+StopPoint:OCETrain TER-87686667,Paris Bercy Bourg. Pays d'Auv.,48.83921500,2.382791000,10,2,lundi

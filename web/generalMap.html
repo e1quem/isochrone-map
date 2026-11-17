@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Isochrone ORIGIN_NAME — DURATION h</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    html,body,#map{height:100%;margin:0}
+    .legend{padding:9px 11px;background:#ffffffed;border-radius:8px;box-shadow:0 1px 8px #0003;line-height:1.5;font:12px system-ui,sans-serif}
+    .legend i{display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:2px}
+    .title{position:absolute;z-index:1000;top:12px;left:58px;padding:10px 13px;background:#ffffffed;border-radius:8px;font:600 14px system-ui,sans-serif;box-shadow:0 1px 8px #0003}
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div class="title">Isochrone voiture + transports — DURATION h</div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const points = __POINTS__;
+    const colors = __COLORS__;
+    const labels = __LABELS__;
+    const halfLat = GRID_LAT_STEP / 2;
+    const halfLon = GRID_LON_STEP / 2;
+    const map = L.map('map', {preferCanvas: true}).setView([ORIGIN_LAT, ORIGIN_LON], 6);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap'
+    }).addTo(map);
+    const renderer = L.canvas({padding: .25});
+    const bounds = [];
+    for (const point of points) {
+      const bin = Math.min(colors.length - 1, Math.floor(point.minutes / 30));
+      L.rectangle([
+        [point.lat - halfLat, point.lon - halfLon],
+        [point.lat + halfLat, point.lon + halfLon]
+      ], {
+        renderer, color: colors[bin], weight: 0, opacity: 0,
+        fillColor: colors[bin], fillOpacity: .72
+      }).bindPopup('Temps total : ' + point.minutes.toFixed(1) + ' min').addTo(map);
+      bounds.push([point.lat, point.lon]);
+    }
+    L.marker([ORIGIN_LAT, ORIGIN_LON])
+      .bindPopup('<b>ORIGIN_NAME</b><br>Origine')
+      .addTo(map);
+    bounds.push([ORIGIN_LAT, ORIGIN_LON]);
+    if (bounds.length) map.fitBounds(bounds, {padding: [20, 20]});
+    const legend = L.control({position: 'bottomright'});
+    legend.onAdd = () => {
+      const div = L.DomUtil.create('div', 'legend');
+      div.innerHTML = '<b>Temps total</b><br>' + labels.map(
+        (label, index) => '<i style="background:' + colors[index] + '"></i>' + label
+      ).join('<br>');
+      return div;
+    };
+    legend.addTo(map);
+  </script>
+</body>
+</html>

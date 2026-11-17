@@ -1,0 +1,9 @@
+{
+  "budget_minutes": 10,
+  "origin": {
+    "name": "Paris",
+    "lat": 48.8566,
+    "lon": 2.3522
+  },
+  "stations_csv": "stationsParis_10min.csv"
+}
