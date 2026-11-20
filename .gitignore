@@ -60,3 +60,5 @@ data/osrm/bicycle/france.osrm.partition
 .DS_Store
 __pycache__/
 *.pyc
+.addok-venv/
+data/addok/

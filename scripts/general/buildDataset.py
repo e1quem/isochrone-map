@@ -30,6 +30,7 @@ REVERSE_BATCH = 250
 SOURCE_BLOCK = 50
 INF16 = 65535
 COUNT_MAX_MINUTES = 800
+MODE_EQUIVALENT_MINUTES = 5
 
 
 def load_inputs(step):
@@ -273,11 +274,12 @@ def command_direct(args):
 
 
 @njit(parallel=True)
-def minplus_block(to_stations, transit, to_cells, direct, output):
+def minplus_block(to_stations, transit, to_cells, direct, output, modes):
     origin_count, station_count = to_stations.shape
     destination_count = to_cells.shape[1]
     for origin_index in prange(origin_count):
-        best_at_station = np.full(station_count, np.inf, dtype=np.float64)
+        car_at_station = np.full(station_count, np.inf, dtype=np.float64)
+        train_at_station = np.full(station_count, np.inf, dtype=np.float64)
         for start_station in range(station_count):
             car_minutes = to_stations[origin_index, start_station]
             if not math.isfinite(car_minutes):
@@ -286,30 +288,60 @@ def minplus_block(to_stations, transit, to_cells, direct, output):
                 train_minutes = transit[start_station, end_station]
                 if math.isfinite(train_minutes):
                     candidate = car_minutes + train_minutes
-                    if candidate < best_at_station[end_station]:
-                        best_at_station[end_station] = candidate
-        best_at_destination = np.full(
+                    if train_minutes > 0:
+                        if candidate < train_at_station[end_station]:
+                            train_at_station[end_station] = candidate
+                    elif candidate < car_at_station[end_station]:
+                        car_at_station[end_station] = candidate
+        car_at_destination = np.full(
+            destination_count, np.inf, dtype=np.float64)
+        train_at_destination = np.full(
             destination_count, np.inf, dtype=np.float64)
         for end_station in range(station_count):
-            station_minutes = best_at_station[end_station]
-            if not math.isfinite(station_minutes):
-                continue
+            car_station_minutes = car_at_station[end_station]
+            train_station_minutes = train_at_station[end_station]
             for destination in range(destination_count):
                 car_minutes = to_cells[end_station, destination]
                 if math.isfinite(car_minutes):
-                    candidate = station_minutes + car_minutes
-                    if candidate < best_at_destination[destination]:
-                        best_at_destination[destination] = candidate
+                    if math.isfinite(car_station_minutes):
+                        candidate = car_station_minutes + car_minutes
+                        if candidate < car_at_destination[destination]:
+                            car_at_destination[destination] = candidate
+                    if math.isfinite(train_station_minutes):
+                        candidate = train_station_minutes + car_minutes
+                        if candidate < train_at_destination[destination]:
+                            train_at_destination[destination] = candidate
         for destination in range(destination_count):
-            best = best_at_destination[destination]
-            direct_minutes = direct[origin_index, destination]
-            if direct_minutes < best:
-                best = direct_minutes
-            if not math.isfinite(best):
+            car_minutes = min(
+                direct[origin_index, destination],
+                car_at_destination[destination])
+            train_minutes = train_at_destination[destination]
+            if not math.isfinite(car_minutes) and not math.isfinite(train_minutes):
                 output[origin_index, destination] = INF16
+                modes[origin_index, destination] = 0
+                continue
+            if math.isfinite(car_minutes):
+                car_minutes = min(
+                    int(math.floor(car_minutes + 0.5)), INF16 - 1)
             else:
-                output[origin_index, destination] = min(
-                    int(math.floor(best + 0.5)), INF16 - 1)
+                car_minutes = math.inf
+            if math.isfinite(train_minutes):
+                train_minutes = min(
+                    int(math.floor(train_minutes + 0.5)), INF16 - 1)
+            else:
+                train_minutes = math.inf
+            output[origin_index, destination] = min(
+                car_minutes, train_minutes)
+            if (
+                    math.isfinite(car_minutes)
+                    and math.isfinite(train_minutes)
+                    and abs(car_minutes - train_minutes)
+                    < MODE_EQUIVALENT_MINUTES):
+                modes[origin_index, destination] = 2
+            elif train_minutes <= car_minutes:
+                modes[origin_index, destination] = 1
+            else:
+                modes[origin_index, destination] = 0
 
 
 def count_destinations(matrix, destination_keys, step):
@@ -346,9 +378,11 @@ def command_full(args):
     transit_path = args.transit or dataset / 'transit.npz'
     direct_path = args.direct or dataset / '.work' / 'direct.npy'
     output_path = args.output or dataset / 'full.npy'
+    modes_path = args.modes or dataset / 'full_modes.npy'
     index_path = args.index or dataset / 'index.npz'
-    if output_path.exists() and not args.force:
-        raise FileExistsError(f'Matrice finale déjà présente: {output_path}')
+    for path in (output_path, modes_path):
+        if path.exists() and not args.force:
+            raise FileExistsError(f'Matrice finale déjà présente: {path}')
     with np.load(transit_path) as transit:
         train_ids = [str(value) for value in transit['ids']]
         transit_matrix = np.asarray(transit['train'], dtype=np.float32)
@@ -369,9 +403,13 @@ def command_full(args):
         raise ValueError(f'Matrice directe attendue {expected} en uint16')
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    modes_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(f'{output_path}.tmp.npy')
     output = np.lib.format.open_memmap(
         temporary, mode='w+', dtype=np.uint16, shape=expected)
+    modes_temporary = Path(f'{modes_path}.tmp.npy')
+    modes = np.lib.format.open_memmap(
+        modes_temporary, mode='w+', dtype=np.uint8, shape=expected)
     block_size = 500
     started = time.perf_counter()
     for start in range(0, len(origins), block_size):
@@ -384,8 +422,10 @@ def command_full(args):
             to_cells,
             direct_block,
             output[start:end],
+            modes[start:end],
         )
         output.flush()
+        modes.flush()
         print(
             f'FULL {end}/{len(origins)} '
             f'{time.perf_counter() - started:.1f}s',
@@ -403,10 +443,14 @@ def command_full(args):
         count=count,
     )
     output.flush()
+    modes.flush()
     del output
+    del modes
     os.replace(temporary, output_path)
+    os.replace(modes_temporary, modes_path)
     os.replace(index_temporary, index_path)
     print('OUTPUT', output_path)
+    print('MODES', modes_path)
     print('INDEX', index_path)
     print('SECONDS_TOTAL', f'{time.perf_counter() - started:.1f}')
 
@@ -435,6 +479,7 @@ def main():
     full.add_argument('--transit', type=Path)
     full.add_argument('--direct', type=Path)
     full.add_argument('--output', type=Path)
+    full.add_argument('--modes', type=Path)
     full.add_argument('--index', type=Path)
     full.add_argument('--force', action='store_true')
     full.set_defaults(function=command_full)

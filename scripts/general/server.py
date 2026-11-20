@@ -4,7 +4,12 @@ import json
 import math
 import os
 import re
+import shutil
+import socket
+import subprocess
 import sys
+import time
+import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -22,6 +27,10 @@ DATASET = Path(os.environ.get(
 LS = 5 / 111.195
 LO = 5 / (111.195 * math.cos(math.radians(48.584972694523586)))
 LMAX = 800
+ADDOK_URL = os.environ.get('ADDOK_URL', 'http://127.0.0.1:7878').rstrip('/')
+ADDOK_CONFIG = ROOT / 'scripts' / 'general' / 'addok.conf'
+REDIS_CONFIG = Path(
+    os.environ.get('REDIS_CONFIG', '/opt/homebrew/etc/redis.conf'))
 
 with np.load(DATASET / 'access.npz') as data:
     V = data['V']
@@ -66,6 +75,117 @@ def snap(mask, lat, lon):
 def station_coordinate(station_id):
     station = station_info[station_id]
     return float(station['stop_lat']), float(station['stop_lon'])
+
+
+def redis_ready():
+    try:
+        with socket.create_connection(('127.0.0.1', 6379), timeout=1) as client:
+            client.sendall(b'*1\r\n$4\r\nPING\r\n')
+            return client.recv(32).startswith(b'+PONG')
+    except OSError:
+        return False
+
+
+def addok_ready():
+    if not redis_ready():
+        return False
+    try:
+        with urllib.request.urlopen(
+                f'{ADDOK_URL}/search/?q=Paris&limit=1', timeout=2) as response:
+            return response.status == 200
+    except Exception:
+        return False
+
+
+def addok_executable():
+    candidates = [
+        os.environ.get('ADDOK_EXECUTABLE'),
+        ROOT / '.addok-venv' / 'bin' / 'addok',
+        shutil.which('addok'),
+    ]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return Path(candidate)
+    raise FileNotFoundError(
+        'Addok absent. Crée .addok-venv et installe addok, addok-fr, addok-france.')
+
+
+def start_redis():
+    if redis_ready():
+        return None
+    executable = shutil.which('redis-server')
+    if not executable:
+        raise FileNotFoundError('redis-server introuvable dans le PATH')
+    if not REDIS_CONFIG.is_file():
+        raise FileNotFoundError(f'Configuration Redis absente: {REDIS_CONFIG}')
+    log_path = ROOT / 'data' / 'temp' / 'redis.log'
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open('a', encoding='utf-8') as log:
+        process = subprocess.Popen(
+            [executable, str(REDIS_CONFIG)],
+            cwd=ROOT,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(
+                f'Redis s’est arrêté avec {process.returncode}; voir {log_path}')
+        if redis_ready():
+            return process
+        time.sleep(0.2)
+    process.terminate()
+    raise TimeoutError(f'Redis ne répond pas; voir {log_path}')
+
+
+def stop_redis(process):
+    if process is None or process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def start_addok():
+    if addok_ready():
+        return None
+    log_path = ROOT / 'data' / 'temp' / 'addok.log'
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open('a', encoding='utf-8') as log:
+        process = subprocess.Popen(
+            [str(addok_executable()), '--config', str(ADDOK_CONFIG),
+             'serve', '--host', '127.0.0.1', '--port', '7878'],
+            cwd=ROOT,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(
+                f'Addok s’est arrêté avec {process.returncode}; voir {log_path}')
+        if addok_ready():
+            return process
+        time.sleep(0.5)
+    process.terminate()
+    raise TimeoutError(f'Addok ne répond pas; voir {log_path}')
+
+
+def stop_addok(process):
+    if process is None or process.poll() is not None:
+        return
+    process.terminate()
+    process.wait(timeout=5)
+
+
+def addok_request(path, query):
+    url = f'{ADDOK_URL}{path}' + (f'?{query}' if query else '')
+    with urllib.request.urlopen(url, timeout=10) as response:
+        return response.read()
 
 
 def itinerary(origin_lat, origin_lon, destination_lat, destination_lon):
@@ -157,15 +277,19 @@ def itinerary(origin_lat, origin_lon, destination_lat, destination_lon):
 
 
 class Handler(SimpleHTTPRequestHandler):
-    def send_body(self, body, content_type='application/json; charset=utf-8'):
-        self.send_response(200)
+    def send_body(
+            self, body, content_type='application/json; charset=utf-8',
+            status=200):
+        self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
-    def json_response(self, payload):
-        self.send_body(json.dumps(payload, ensure_ascii=False).encode('utf-8'))
+    def json_response(self, payload, status=200):
+        self.send_body(
+            json.dumps(payload, ensure_ascii=False).encode('utf-8'),
+            status=status)
 
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -201,11 +325,22 @@ class Handler(SimpleHTTPRequestHandler):
                 result = {'error': str(exc)}
             self.json_response(result)
             return
+        if parsed.path in ('/api/addok/search/', '/api/addok/reverse/'):
+            try:
+                body = addok_request(
+                    parsed.path.removeprefix('/api/addok'), parsed.query)
+            except Exception as exc:
+                self.json_response({'error': str(exc)}, status=502)
+            else:
+                self.send_body(body)
+            return
         super().do_GET()
 
     def translate_path(self, path):
         if urlparse(path).path == '/dataset/full.npy':
             return str(DATASET / 'full.npy')
+        if urlparse(path).path == '/dataset/full_modes.npy':
+            return str(DATASET / 'full_modes.npy')
         return super().translate_path(path)
 
     def send_head(self):
@@ -251,4 +386,12 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == '__main__':
     os.chdir(ROOT)
-    ThreadingHTTPServer(('', 8000), Handler).serve_forever()
+    redis_process = start_redis()
+    try:
+        addok_process = start_addok()
+        try:
+            ThreadingHTTPServer(('', 8000), Handler).serve_forever()
+        finally:
+            stop_addok(addok_process)
+    finally:
+        stop_redis(redis_process)

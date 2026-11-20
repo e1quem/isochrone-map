@@ -1,0 +1,15 @@
+{
+  "budget_minutes": 60,
+  "origin": {
+    "name": "DijonTest",
+    "lat": 47.329858,
+    "lon": 5.040441
+  },
+  "stations_csv": "stationsDijonTest_1h.csv",
+  "pas_km": 1.0,
+  "snap_limit_m": 2000.0,
+  "modes": [
+    "voiture",
+    "pied"
+  ]
+}

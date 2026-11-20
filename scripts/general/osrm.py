@@ -1,20 +1,23 @@
 """Small shared client for the local OSRM service."""
+import http.client
 import json
 import os
 import shutil
 import subprocess
+import threading
 import time
-import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 import numpy as np
 
 URL = os.environ.get('OSRM_URL', 'http://localhost:5010').rstrip('/')
 ROOT = Path(__file__).resolve().parent.parent.parent
 RETRY_WAITS = (2, 5, 10)
+_CONNECTIONS = threading.local()
 
 
 def dataset_paths(step=5):
@@ -24,6 +27,7 @@ def dataset_paths(step=5):
         'access': dataset / 'access.npz',
         'transit': dataset / 'transit.npz',
         'full': dataset / 'full.npy',
+        'modes': dataset / 'full_modes.npy',
         'index': dataset / 'index.npz',
         'manifest': dataset / 'manifest.json',
         'work': dataset / '.work',
@@ -58,6 +62,17 @@ def find_base(explicit=None):
     return candidates[0].with_suffix('')
 
 
+def profile_base(profile):
+    candidates = sorted(
+        (ROOT / 'data' / 'osrm' / profile).glob('*.osrm.mldgr'),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    if not candidates:
+        raise FileNotFoundError(f'Aucun fichier .mldgr pour le profil {profile}')
+    return candidates[0].with_suffix('')
+
+
 def start(url, base, log_path, timeout=180):
     if ready(url):
         print('OSRM réutilisé', url, flush=True)
@@ -71,6 +86,9 @@ def start(url, base, log_path, timeout=180):
     command = [
         executable,
         '--algorithm', 'mld',
+        '--mmap',
+        '--verbosity', 'ERROR',
+        '--keepalive-timeout', '600',
         '--port', str(parsed.port or 5000),
         '--max-table-size', '10000',
         str(base),
@@ -106,17 +124,53 @@ def stop(process):
         process.wait()
 
 
+def _request_json_once(url, timeout):
+    parsed = urlsplit(url)
+    if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+        raise ValueError(f'URL OSRM invalide: {url}')
+    key = (parsed.scheme, parsed.hostname, parsed.port)
+    connections = getattr(_CONNECTIONS, 'values', None)
+    if connections is None:
+        connections = _CONNECTIONS.values = {}
+    connection = connections.get(key)
+    if connection is None:
+        connection_class = (
+            http.client.HTTPSConnection if parsed.scheme == 'https'
+            else http.client.HTTPConnection)
+        connection = connection_class(
+            parsed.hostname, parsed.port, timeout=timeout)
+        connections[key] = connection
+    connection.timeout = timeout
+    path = parsed.path or '/'
+    if parsed.query:
+        path += '?' + parsed.query
+    connection.request('GET', path, headers={
+        'User-Agent': 'IsochroneMap/7.0',
+        'Accept': 'application/json',
+        'Connection': 'keep-alive',
+    })
+    response = connection.getresponse()
+    body = response.read()
+    if response.status >= 400:
+        detail = body.decode('utf-8', errors='replace')
+        raise RuntimeError(f'HTTP {response.status} {response.reason}: {detail}')
+    return json.loads(body)
+
+
+def _drop_connection(url):
+    parsed = urlsplit(url)
+    connections = getattr(_CONNECTIONS, 'values', None)
+    if connections is None:
+        return
+    connection = connections.pop((parsed.scheme, parsed.hostname, parsed.port), None)
+    if connection is not None:
+        connection.close()
+
+
 def request_json(url, timeout, label, errors, validator=None):
     for attempt in range(4):
         try:
-            request = urllib.request.Request(
-                url, headers={'User-Agent': 'IsochroneMap/7.0'})
-            try:
-                with urllib.request.urlopen(request, timeout=timeout) as response:
-                    payload = json.load(response)
-            except urllib.error.HTTPError as exc:
-                body = exc.read().decode('utf-8', errors='replace')
-                raise RuntimeError(f'HTTP {exc.code} {exc.reason}: {body}') from exc
+            payload = _request_json_once(url, timeout)
             if payload.get('code') != 'Ok':
                 raise RuntimeError(json.dumps(payload, ensure_ascii=False))
             problem = validator(payload) if validator else None
@@ -124,14 +178,17 @@ def request_json(url, timeout, label, errors, validator=None):
                 raise RuntimeError(problem)
             return payload
         except Exception as exc:
+            _drop_connection(url)
             errors.append(
                 f'{label} tentative {attempt + 1}/4: {type(exc).__name__}: {exc}')
+            if isinstance(exc, (ConnectionError, TimeoutError, http.client.HTTPException)):
+                continue
             if attempt < len(RETRY_WAITS):
                 time.sleep(RETRY_WAITS[attempt])
     return None
 
 
-def nearest_distance(source, errors):
+def nearest_distance(source, errors, url=URL):
     point = quote(
         f'{source["lon"]:.6f},{source["lat"]:.6f}', safe=',.-')
 
@@ -142,12 +199,12 @@ def nearest_distance(source, errors):
         return None
 
     payload = request_json(
-        f'{URL}/nearest/v1/driving/{point}?number=1',
+        f'{url}/nearest/v1/driving/{point}?number=1',
         120, f'nearest source={source["name"]!r}', errors, valid)
     return None if payload is None else float(payload['waypoints'][0]['distance'])
 
 
-def table_matrix(sources, destinations, errors, label):
+def table_matrix(sources, destinations, errors, label, url=URL):
     coordinates = [(source['lon'], source['lat']) for source in sources]
     coordinates.extend((lon, lat) for _key, lat, lon in destinations)
     path = quote(
@@ -157,8 +214,8 @@ def table_matrix(sources, destinations, errors, label):
     first_destination = len(sources)
     destination_ids = ';'.join(map(
         str, range(first_destination, first_destination + len(destinations))))
-    url = (f'{URL}/table/v1/driving/{path}?sources={source_ids}'
-           f'&destinations={destination_ids}&annotations=duration')
+    request_url = (f'{url}/table/v1/driving/{path}?sources={source_ids}'
+                   f'&destinations={destination_ids}&annotations=duration')
 
     def valid(payload):
         durations = payload.get('durations')
@@ -170,7 +227,7 @@ def table_matrix(sources, destinations, errors, label):
             return 'table dimensions or destination waypoints are unexpected'
         return None
 
-    return request_json(url, 600, label, errors, valid)
+    return request_json(request_url, 600, label, errors, valid)
 
 
 def waypoint_snaps(waypoints):
@@ -180,14 +237,14 @@ def waypoint_snaps(waypoints):
     ], dtype=float)
 
 
-def table_minutes(sources, destinations):
+def table_minutes(sources, destinations, url=URL):
     points = sources + destinations
     path = ';'.join(f'{lon:.6f},{lat:.6f}' for lat, lon in points)
     source_ids = ';'.join(map(str, range(len(sources))))
     destination_ids = ';'.join(
         map(str, range(len(sources), len(points))))
     payload = request_json(
-        f'{URL}/table/v1/driving/{path}?sources={source_ids}'
+        f'{url}/table/v1/driving/{path}?sources={source_ids}'
         f'&destinations={destination_ids}&annotations=duration',
         60, 'table_minutes', [])
     if payload is None:

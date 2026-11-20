@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Driving isochrone using OSRM table matrices grouped by source blocks."""
+"""Car and walking isochrone using coarse-to-fine OSRM tables."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import csv
@@ -14,7 +14,8 @@ import numpy as np
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, SCRIPTS)
 from general import osrm
-from general.trainTransit import budget_tag
+from general.trainTransit import GTFS, budget_tag, read_csv
+from individual.stations import MAX_CAR_KMH
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TEMP_DIR = os.path.join(ROOT, 'data', 'temp')
@@ -23,7 +24,23 @@ BUDGET_MINUTES = None
 GRID_SPACING_KM = None
 GRID_LAT_STEP = None
 GRID_LON_STEP = None
-
+COARSE_SPACING_KM = None
+COARSE_LAT_STEP = None
+COARSE_LON_STEP = None
+CAR_URL = os.environ.get('OSRM_CAR_URL', osrm.URL)
+FOOT_URL = os.environ.get('OSRM_FOOT_URL', 'http://127.0.0.1:5011')
+PROFILES = (('voiture', CAR_URL), ('pied', FOOT_URL))
+MODE_SPEED_KMH = {'voiture': MAX_CAR_KMH, 'pied': 7}
+SOURCE_TILE_DEGREES = 0.1
+SOURCE_FILTER_MIN_SOURCES = 8
+ACCESS_SPACING_KM = 5.0
+ACCESS_LAT_STEP = ACCESS_SPACING_KM / 111.195
+ACCESS_LON_STEP = ACCESS_SPACING_KM / (
+    111.195 * math.cos(math.radians(48.584972694523586)))
+CAR_ACCESS = None
+ACCESS_KEYS = None
+STATION_ACCESS_ROWS = {}
+STOP_TO_STATION = {}
 
 
 def compact_number(value):
@@ -62,16 +79,17 @@ def read_sources(input_path, name, lat, lon):
                 seconds = float(row['seconds_totales'])
             except (KeyError, TypeError, ValueError):
                 continue
+            stop_id = row.get('stop_id', '')
             stop_name = row.get('stop_name', '')
-            if stop_name not in grouped or seconds < grouped[stop_name]['seconds']:
-                grouped[stop_name] = {
-                    'name': stop_name, 'lat': row_lat, 'lon': row_lon,
+            if stop_id not in grouped or seconds < grouped[stop_id]['seconds']:
+                grouped[stop_id] = {
+                    'stop_id': stop_id, 'name': stop_name,
+                    'lat': row_lat, 'lon': row_lon,
                     'seconds': seconds,
                 }
-    grouped.pop(name, None)
     return [
         {
-            'name': name, 'lat': lat, 'lon': lon,
+            'stop_id': None, 'name': name, 'lat': lat, 'lon': lon,
             'seconds': 0.0, 'is_origin': True,
         },
         *grouped.values(),
@@ -116,28 +134,31 @@ def remaining_seconds(source):
     return BUDGET_MINUTES * 60 - source['seconds']
 
 
-def iter_circle_points(source):
+def iter_circle_points(source, lat_step=None, lon_step=None,
+                       speed_kmh=MAX_CAR_KMH):
+    lat_step = GRID_LAT_STEP if lat_step is None else lat_step
+    lon_step = GRID_LON_STEP if lon_step is None else lon_step
     remaining = remaining_seconds(source)
     if remaining <= 0:
         return
-    radius = remaining * 100 / 3600.0  # 100 is the speed in km/h
+    radius = remaining * speed_kmh / 3600.0
     dlat = radius / 111.195
     dlon = radius / (111.195 * max(0.01, math.cos(math.radians(source['lat']))))
-    i0 = math.ceil((source['lat'] - dlat) / GRID_LAT_STEP)
-    i1 = math.floor((source['lat'] + dlat) / GRID_LAT_STEP)
-    j0 = math.ceil((source['lon'] - dlon) / GRID_LON_STEP)
-    j1 = math.floor((source['lon'] + dlon) / GRID_LON_STEP)
+    i0 = math.ceil((source['lat'] - dlat) / lat_step)
+    i1 = math.floor((source['lat'] + dlat) / lat_step)
+    j0 = math.ceil((source['lon'] - dlon) / lon_step)
+    j1 = math.floor((source['lon'] + dlon) / lon_step)
     ii, jj = np.meshgrid(np.arange(i0, i1 + 1), np.arange(j0, j1 + 1), indexing='ij')
     p1 = math.radians(source['lat'])
-    p2 = np.radians(ii * GRID_LAT_STEP)
+    p2 = np.radians(ii * lat_step)
     dp = p2 - p1
-    dl = np.radians(jj * GRID_LON_STEP - source['lon'])
+    dl = np.radians(jj * lon_step - source['lon'])
     a = np.sin(dp / 2) ** 2 + math.cos(p1) * np.cos(p2) * np.sin(dl / 2) ** 2
     mask = (2 * 6371.0088 * np.arcsin(np.minimum(1.0, np.sqrt(a))) < radius) \
-        & (ii * GRID_LAT_STEP >= 41.3) & (ii * GRID_LAT_STEP <= 51.1) \
-        & (jj * GRID_LON_STEP >= -5.2) & (jj * GRID_LON_STEP <= 9.6)
+        & (ii * lat_step >= 41.3) & (ii * lat_step <= 51.1) \
+        & (jj * lon_step >= -5.2) & (jj * lon_step <= 9.6)
     for i, j in zip(ii[mask].tolist(), jj[mask].tolist()):
-        yield (i, j), i * GRID_LAT_STEP, j * GRID_LON_STEP
+        yield (i, j), i * lat_step, j * lon_step
 
 
 def source_key(source):
@@ -156,15 +177,175 @@ def source_blocks(sources):
             for offset in range(0, len(active), 300)]
 
 
-def build_destinations(sources):
+def build_destinations(sources, lat_step=None, lon_step=None,
+                       speed_kmh=MAX_CAR_KMH):
     destinations = {}
     for source in sources:
-        for key, point_lat, point_lon in iter_circle_points(source):
+        for key, point_lat, point_lon in iter_circle_points(
+                source, lat_step, lon_step, speed_kmh):
             destinations[key] = (key, point_lat, point_lon)
     return destinations
 
 
-def process_block(block_number, sources):
+def fine_destinations(coarse_keys, coarse_lat_step=None,
+                      coarse_lon_step=None):
+    if not coarse_keys:
+        return []
+    coarse_lat_step = (
+        COARSE_LAT_STEP if coarse_lat_step is None else coarse_lat_step)
+    coarse_lon_step = (
+        COARSE_LON_STEP if coarse_lon_step is None else coarse_lon_step)
+    rows, cols = zip(*coarse_keys)
+    half_lat, half_lon = coarse_lat_step / 2, coarse_lon_step / 2
+    i0 = math.ceil((min(rows) * coarse_lat_step - half_lat) / GRID_LAT_STEP)
+    i1 = math.floor((max(rows) * coarse_lat_step + half_lat) / GRID_LAT_STEP)
+    j0 = math.ceil((min(cols) * coarse_lon_step - half_lon) / GRID_LON_STEP)
+    j1 = math.floor((max(cols) * coarse_lon_step + half_lon) / GRID_LON_STEP)
+    ii, jj = np.meshgrid(
+        np.arange(i0, i1 + 1), np.arange(j0, j1 + 1), indexing='ij')
+    latitudes, longitudes = ii * GRID_LAT_STEP, jj * GRID_LON_STEP
+    mask = (
+        (latitudes >= 41.3) & (latitudes <= 51.1)
+        & (longitudes >= -5.2) & (longitudes <= 9.6)
+    )
+    reached_codes = np.fromiter(
+        (int(i) * 1_000_003 + int(j) for i, j in coarse_keys),
+        dtype=np.int64, count=len(coarse_keys))
+    fine_codes = (
+        np.rint(latitudes / coarse_lat_step).astype(np.int64) * 1_000_003
+        + np.rint(longitudes / coarse_lon_step).astype(np.int64)
+    )
+    mask &= np.isin(fine_codes, reached_codes)
+    return [
+        ((int(i), int(j)), float(lat), float(lon))
+        for i, j, lat, lon in zip(
+            ii[mask], jj[mask], latitudes[mask], longitudes[mask])
+    ]
+
+
+def access_coarse_keys(source):
+    stop_id = source.get('stop_id')
+    station_id = STOP_TO_STATION.get(stop_id, stop_id)
+    row = STATION_ACCESS_ROWS.get(station_id)
+    if row is None:
+        return None
+    remaining_minutes = (
+        BUDGET_MINUTES * 60 - source['seconds']) / 60
+    if remaining_minutes <= 0:
+        return set()
+    reached = {
+        (int(ACCESS_KEYS[index, 0]), int(ACCESS_KEYS[index, 1]))
+        for index in np.flatnonzero(CAR_ACCESS[row] <= remaining_minutes)
+    }
+    # Keep one cell of margin so the fine OSRM pass decides boundary points.
+    return {
+        (i + di, j + dj)
+        for i, j in reached
+        for di in (-1, 0, 1)
+        for dj in (-1, 0, 1)
+    }
+
+
+def relevant_source_indices(sources, destinations, speed_kmh, snap_limit_m):
+    if not sources or not destinations:
+        return []
+    source_lat = np.radians([source['lat'] for source in sources])[:, None]
+    source_lon = np.radians([source['lon'] for source in sources])[:, None]
+    destination_lat = np.radians([point[1] for point in destinations])[None, :]
+    destination_lon = np.radians([point[2] for point in destinations])[None, :]
+    dlat = destination_lat - source_lat
+    dlon = destination_lon - source_lon
+    a = (
+        np.sin(dlat / 2) ** 2
+        + np.cos(source_lat) * np.cos(destination_lat) * np.sin(dlon / 2) ** 2
+    )
+    distances = 2 * 6371.0088 * np.arcsin(np.minimum(1.0, np.sqrt(a)))
+    reach = np.asarray([
+        max(0.0, BUDGET_MINUTES * 60 - source['seconds']) * speed_kmh / 3600
+        for source in sources
+    ])[:, None]
+    reach += COARSE_SPACING_KM + 2 * snap_limit_m / 1000
+    return np.flatnonzero((distances <= reach).any(axis=1)).tolist()
+
+
+def query_tasks(mode, sources, destinations, snap_limit_m, url, speed_kmh):
+    base = np.array([source['seconds'] for source in sources])
+    tiles = {}
+    packet_number = 0
+    if len(sources) < SOURCE_FILTER_MIN_SOURCES:
+        tiles[None] = list(range(len(destinations)))
+    else:
+        for index, (_key, lat, lon) in enumerate(destinations):
+            tile = (
+                math.floor(lat / SOURCE_TILE_DEGREES),
+                math.floor(lon / SOURCE_TILE_DEGREES),
+            )
+            tiles.setdefault(tile, []).append(index)
+    for tile, indices in sorted(tiles.items()):
+        tile_destinations = [destinations[index] for index in indices]
+        if tile is None:
+            relevant = list(range(len(sources)))
+        else:
+            relevant = relevant_source_indices(
+                sources, tile_destinations, speed_kmh, snap_limit_m)
+            relevant = relevant or list(range(len(sources)))
+        tile_sources = [sources[index] for index in relevant]
+        tile_base = base[relevant]
+        capacity = 9000 - len(tile_sources)
+        for offset in range(0, len(tile_destinations), capacity):
+            batch = tile_destinations[offset:offset + capacity]
+            packet_number += 1
+            yield {
+                'mode': mode, 'number': packet_number,
+                'sources': tile_sources, 'base': tile_base, 'tile': tile,
+                'destinations': batch, 'url': url,
+                'indices': np.asarray(indices)[offset:offset + len(batch)],
+            }
+
+
+def run_query(task, block_number, snap_limit_m):
+    errors = []
+    started = time.perf_counter()
+    matrix = osrm.table_matrix(
+        task['sources'], task['destinations'], errors,
+        f'table fin-{task["mode"]} bloc={block_number} '
+        f'tuile={task["tile"]} paquet={task["number"]}',
+        task['url'])
+    packet = {
+        'stage': f'fin-{task["mode"]}', 'number': task['number'],
+        'sources': len(task['sources']),
+        'destinations': len(task['destinations']),
+        'seconds': time.perf_counter() - started,
+        'ok': matrix is not None,
+    }
+    if matrix is None:
+        return task, None, packet, errors
+    totals = task['base'][:, None] + np.array(
+        matrix['durations'], dtype=float)
+    snaps = np.array([
+        np.inf if point.get('distance') is None
+        else float(point['distance'])
+        for point in matrix['destinations']
+    ])
+    totals[:, snaps > snap_limit_m] = np.inf
+    totals[np.isnan(totals)] = np.inf
+    return task, totals.min(axis=0), packet, errors
+
+
+def query_results(tasks, block_number, snap_limit_m, workers):
+    if workers == 1:
+        for task in tasks:
+            yield run_query(task, block_number, snap_limit_m)
+        return
+
+    def run(task):
+        return run_query(task, block_number, snap_limit_m)
+
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        yield from executor.map(run, tasks)
+
+
+def process_block(block_number, sources, workers=1):
     started = time.perf_counter()
     result = {
         'number': block_number, 'source_count': len(sources), 'destinations': 0,
@@ -174,48 +355,73 @@ def process_block(block_number, sources):
     snap_limit_m = GRID_SPACING_KM * 2000
     valid_sources = []
     for source in sources:
-        snap = osrm.nearest_distance(source, result['errors'])
-        if snap is None:
-            result['complete'] = False
-        elif snap <= snap_limit_m:
+        source['profiles'] = []
+        for mode, url in PROFILES:
+            snap = osrm.nearest_distance(source, result['errors'], url)
+            if snap is None:
+                result['complete'] = False
+            elif snap <= snap_limit_m:
+                source['profiles'].append(mode)
+        if source['profiles']:
             valid_sources.append(source)
     result['valid_source_count'] = len(valid_sources)
 
-    # The destination set is the union of every source's individual radius.
-    destination_map = build_destinations(valid_sources)
-    destinations = [destination_map[key] for key in sorted(destination_map)]
-    result['destinations'] = len(destinations)
-    if valid_sources:
-        packet_capacity = 9000 - len(valid_sources)
-        for offset in range(0, len(destinations), packet_capacity):
-            packet_number = offset // packet_capacity + 1
-            batch = destinations[offset:offset + packet_capacity]
-            packet_started = time.perf_counter()
-            matrix = osrm.table_matrix(
-                valid_sources, batch, result['errors'],
-                f'table bloc={block_number} paquet={packet_number}')
-            packet_seconds = time.perf_counter() - packet_started
-            packet = {'number': packet_number, 'destinations': len(batch),
-                      'seconds': packet_seconds, 'ok': matrix is not None}
-            result['packets'].append(packet)
-            if matrix is None:
-                result['complete'] = False
-                continue
-            waypoints = matrix['destinations']
-            seconds = np.array([s['seconds'] for s in valid_sources])
-            totals = seconds[:, None] + np.array(
-                matrix['durations'], dtype=float)
-            snaps = np.array([np.inf if w.get('distance') is None else float(w['distance'])
-                              for w in waypoints])
-            totals[:, snaps > snap_limit_m] = np.inf
-            totals[np.isnan(totals)] = np.inf
-            best_tot = totals.min(axis=0)
-            for d in np.flatnonzero(best_tot <= BUDGET_MINUTES * 60):
-                key, point_lat, point_lon = batch[d]
-                total = float(best_tot[d])
-                old = result['best'].get(key)
-                if old is None or total < old[0]:
-                    result['best'][key] = (total, point_lat, point_lon)
+    result['coarse_destinations'] = 0
+    mode_states = {}
+    tasks = []
+    for mode, url in PROFILES:
+        active = [
+            source for source in valid_sources if mode in source['profiles']]
+        if not active:
+            continue
+        if mode == 'pied':
+            fine_map = build_destinations(
+                active, GRID_LAT_STEP, GRID_LON_STEP, MODE_SPEED_KMH[mode])
+            fine = [fine_map[key] for key in sorted(fine_map)]
+        else:
+            fine_map = {}
+            coarse = set()
+            for source in active:
+                reached = access_coarse_keys(source)
+                if reached is None:
+                    fine_map.update(build_destinations(
+                        [source], GRID_LAT_STEP, GRID_LON_STEP,
+                        MODE_SPEED_KMH[mode]))
+                else:
+                    coarse.update(reached)
+                    for point in fine_destinations(
+                            reached, ACCESS_LAT_STEP, ACCESS_LON_STEP):
+                        fine_map[point[0]] = point
+            result['coarse_destinations'] += len(coarse)
+            fine = [fine_map[key] for key in sorted(fine_map)]
+        result['destinations'] += len(fine)
+        mode_states[mode] = {
+            'fine': fine, 'best': np.full(len(fine), np.inf),
+            'packets': [], 'errors': [], 'complete': True,
+        }
+        tasks.extend(query_tasks(
+            mode, active, fine, snap_limit_m, url, MODE_SPEED_KMH[mode]))
+
+    for task, totals, packet, errors in query_results(
+            tasks, block_number, snap_limit_m, workers):
+        state = mode_states[task['mode']]
+        state['packets'].append(packet)
+        state['errors'].extend(errors)
+        state['complete'] &= packet['ok']
+        if totals is not None:
+            indices = task['indices']
+            state['best'][indices] = np.minimum(state['best'][indices], totals)
+
+    for state in mode_states.values():
+        result['packets'].extend(state['packets'])
+        result['errors'].extend(state['errors'])
+        result['complete'] &= state['complete']
+        for d in np.flatnonzero(state['best'] <= BUDGET_MINUTES * 60):
+            key, point_lat, point_lon = state['fine'][d]
+            total = float(state['best'][d])
+            old = result['best'].get(key)
+            if old is None or total < old[0]:
+                result['best'][key] = (total, point_lat, point_lon)
     result['elapsed_seconds'] = time.perf_counter() - started
     result['table_seconds'] = sum(packet['seconds'] for packet in result['packets'])
     return result
@@ -227,9 +433,11 @@ def estimate(sources, blocks):
     print('SOURCES_R_POSITIF', sum(map(len, blocks)))
     total_union_points = 0
     for number, block in enumerate(blocks, 1):
-        count = len(build_destinations(block))
+        count = len(build_destinations(
+            block, COARSE_LAT_STEP, COARSE_LON_STEP))
         total_union_points += count
-        print(f'BLOC {number}/{len(blocks)} sources={len(block)} destinations={count}')
+        print(f'BLOC {number}/{len(blocks)} sources={len(block)} '
+              f'destinations_grossieres={count}')
     print('SOMME_DESTINATIONS_PAR_BLOC', total_union_points)
     print('SECONDS', f'{time.perf_counter() - started:.3f}')
 
@@ -276,20 +484,14 @@ def write_outputs(best, output_paths, name, lat, lon):
         'lat': value[1], 'lon': value[2], 'minutes': value[0] / 60,
     }
                          for value in best.values()], separators=(',', ':')).replace('</', '<\\/')
-    colors = ['#176b45', '#238b4b', '#48a64f', '#79b34a', '#aab63d',
-              '#d0b334', '#e2a02d', '#e7802a', '#df5c35', '#c9363d']
-    labels = [f'{start}–{min(start + 30, BUDGET_MINUTES)} min'
-              for start in range(0, BUDGET_MINUTES, 30)]
-    duration_hours = compact_number(BUDGET_MINUTES / 60)
     with open(HTML_TEMPLATE, encoding='utf-8') as template_file:
         page = template_file.read()
     replacements = {
         '__POINTS__': points,
-        '__COLORS__': json.dumps(colors),
-        '__LABELS__': json.dumps(labels, ensure_ascii=False),
         'GRID_LAT_STEP': repr(GRID_LAT_STEP),
         'GRID_LON_STEP': repr(GRID_LON_STEP),
-        'DURATION': duration_hours,
+        'BUDGET_MINUTES': str(BUDGET_MINUTES),
+        'GRID_SPACING_KM': compact_number(GRID_SPACING_KM),
         'ORIGIN_NAME': escape(name),
         'ORIGIN_LAT': repr(lat),
         'ORIGIN_LON': repr(lon),
@@ -328,9 +530,10 @@ def run_full(sources, blocks, args, output_paths):
     block_sources = {str(i): [source_key(source) for source in block]
                      for i, block in enumerate(blocks, 1)}
     signature = {
-        'script_version': 7,
+        'script_version': 12,
         'name': args.nom, 'lat': args.lat, 'lon': args.lon,
         'budget_minutes': BUDGET_MINUTES, 'pas_km': GRID_SPACING_KM,
+        'pas_grossier_km': COARSE_SPACING_KM,
         'block_sources': block_sources,
     }
     state = load_checkpoint(output_paths['checkpoint'], signature)
@@ -340,13 +543,15 @@ def run_full(sources, blocks, args, output_paths):
     futures = {}
     next_index = 0
     started = time.perf_counter()
+    query_workers = args.workers if len(blocks) == 1 else 1
 
     with ThreadPoolExecutor(max_workers=args.workers) as executor:
         for _ in range(min(args.workers, len(pending))):
             block_number = pending[next_index]
             next_index += 1
             futures[executor.submit(process_block, block_number,
-                                    blocks[block_number - 1])] = block_number
+                                    blocks[block_number - 1],
+                                    query_workers)] = block_number
         while futures:
             done, _ = wait(tuple(futures), return_when=FIRST_COMPLETED)
             for future in sorted(done, key=lambda item: futures[item]):
@@ -356,7 +561,8 @@ def run_full(sources, blocks, args, output_paths):
                 except Exception as exc:
                     result = {
                         'number': block_number, 'source_count': len(blocks[block_number - 1]),
-                        'destinations': 0, 'valid_source_count': 0, 'packets': [],
+                        'destinations': 0, 'coarse_destinations': 0,
+                        'valid_source_count': 0, 'packets': [],
                         'errors': [f'bloc={block_number}: {type(exc).__name__}: {exc}'],
                         'best': {}, 'complete': False, 'table_seconds': 0.0,
                     }
@@ -376,12 +582,15 @@ def run_full(sources, blocks, args, output_paths):
                             journal.write(json.dumps({'block': block_number, 'message': message},
                                                      ensure_ascii=False) + '\n')
                 for packet in result['packets']:
-                    print(f'BLOC_REQUETE bloc={block_number} paquet={packet["number"]} '
+                    print(f'BLOC_REQUETE bloc={block_number} '
+                          f'etape={packet["stage"]} paquet={packet["number"]} '
+                          f'sources={packet["sources"]} '
                           f'destinations={packet["destinations"]} '
                           f'secondes={packet["seconds"]:.3f} ok={packet["ok"]}', flush=True)
                 print(f'BLOC {block_number}/{len(blocks)} sources={result["source_count"]} '
                       f'sources_sur_route={result["valid_source_count"]} '
-                      f'destinations={result["destinations"]} '
+                      f'destinations_grossieres={result["coarse_destinations"]} '
+                      f'destinations_fines={result["destinations"]} '
                       f'duree_table_totale={result["table_seconds"]:.3f}s '
                       f'status={state["statuses"][key]}', flush=True)
                 for message in result['errors']:
@@ -393,7 +602,8 @@ def run_full(sources, blocks, args, output_paths):
                     block_number = pending[next_index]
                     next_index += 1
                     futures[executor.submit(process_block, block_number,
-                                            blocks[block_number - 1])] = block_number
+                                            blocks[block_number - 1],
+                                            query_workers)] = block_number
 
     best = {tuple(map(int, key.split(','))): tuple(value)
             for key, value in state['best'].items()}
@@ -427,11 +637,29 @@ def main():
     if not math.isfinite(args.pas) or args.pas <= 0:
         parser.error('--pas doit être un nombre fini strictement positif')
     global BUDGET_MINUTES, GRID_SPACING_KM, GRID_LAT_STEP, GRID_LON_STEP
+    global COARSE_SPACING_KM, COARSE_LAT_STEP, COARSE_LON_STEP
+    global CAR_ACCESS, ACCESS_KEYS, STATION_ACCESS_ROWS, STOP_TO_STATION
     BUDGET_MINUTES = args.budget
     GRID_SPACING_KM = args.pas
     GRID_LAT_STEP = GRID_SPACING_KM / 111.195
     GRID_LON_STEP = GRID_SPACING_KM / (
         111.195 * math.cos(math.radians(args.lat)))
+    COARSE_SPACING_KM = min(
+        1.0, max(0.25, GRID_SPACING_KM * 5, BUDGET_MINUTES / 60))
+    COARSE_LAT_STEP = COARSE_SPACING_KM / 111.195
+    COARSE_LON_STEP = COARSE_SPACING_KM / (
+        111.195 * math.cos(math.radians(args.lat)))
+    with np.load(osrm.dataset_paths()['access']) as access:
+        CAR_ACCESS = access['M']
+        ACCESS_KEYS = access['keys']
+        STATION_ACCESS_ROWS = {
+            str(station_id): row
+            for row, station_id in enumerate(access['station_ids'])
+        }
+    STOP_TO_STATION = {
+        row['stop_id']: row.get('parent_station') or row['stop_id']
+        for row in read_csv(GTFS / 'stops.txt')
+    }
 
     output_paths = paths(args.nom, args.budget, args.pas)
     os.makedirs(TEMP_DIR, exist_ok=True)

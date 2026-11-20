@@ -24,6 +24,7 @@ GENERAL = SCRIPTS / 'general'
 GTFS = ROOT / 'data' / 'Export_OpenData_SNCF_GTFS_NewTripId'
 DEFAULT_OSRM_URL = 'http://127.0.0.1:5010'
 INF16 = 65535
+DATASET_FORMAT_VERSION = 4
 STAGE_WEIGHTS = {
     'transit': 3,
     'roads': 12,
@@ -184,7 +185,8 @@ def run_osrm_stage(label, arguments, env, progress, process, url, base,
 
 def validate_dataset(step, paths):
     required = [
-        paths['access'], paths['transit'], paths['full'], paths['index']]
+        paths['access'], paths['transit'], paths['full'], paths['modes'],
+        paths['index']]
     missing = [path.name for path in required if not path.is_file()]
     if missing:
         raise FileNotFoundError('Artefacts finaux absents: ' + ', '.join(missing))
@@ -203,6 +205,7 @@ def validate_dataset(step, paths):
         destination_indices = index['destination_indices']
         count = index['count']
     full = np.load(paths['full'], mmap_mode='r')
+    modes = np.load(paths['modes'], mmap_mode='r')
 
     if train_ids != station_ids:
         raise ValueError('Les identifiants de gares de transit et access diffèrent')
@@ -220,6 +223,13 @@ def validate_dataset(step, paths):
         raise ValueError('Dimensions de full.npy invalides')
     if full.dtype != np.uint16:
         raise TypeError(f'full.npy doit être en uint16, reçu {full.dtype}')
+    if modes.shape != full.shape:
+        raise ValueError('Dimensions de full_modes.npy invalides')
+    if modes.dtype != np.uint8:
+        raise TypeError(
+            f'full_modes.npy doit être en uint8, reçu {modes.dtype}')
+    if int(modes.max()) > 2:
+        raise ValueError('full_modes.npy doit contenir uniquement 0, 1 ou 2')
     if count.shape != (len(origin_keys), 801):
         raise ValueError('Dimensions de la matrice de comptage invalides')
 
@@ -262,14 +272,14 @@ def write_manifest(step, paths, summary):
     files = {}
     for path in (
             paths['transit'], paths['access'], paths['index'],
-            paths['full'], direct):
+            paths['full'], paths['modes'], direct):
         if path.is_file():
             files[str(path.relative_to(paths['dataset']))] = {
                 'bytes': path.stat().st_size,
                 'sha256': sha256(path),
             }
     manifest = {
-        'format_version': 2,
+        'format_version': DATASET_FORMAT_VERSION,
         'dataset_id': f'france-{step:g}km',
         'status': 'validated',
         'created_at': datetime.datetime.now(datetime.UTC).isoformat(),
@@ -278,6 +288,9 @@ def write_manifest(step, paths, summary):
             'duration_unit': 'minutes',
             'inaccessible_value': INF16,
             'direct_included': True,
+            'mode_values': {'car_only': 0, 'train': 1, 'equivalent': 2},
+            'mode_equivalent_below_minutes': 5,
+            'mode_tie': 'train',
         },
         'files': files,
     }
@@ -297,6 +310,15 @@ def cleanup_work(paths):
             pass
 
 
+def dataset_format_version(paths):
+    try:
+        return json.loads(
+            paths['manifest'].read_text(encoding='utf-8')
+        ).get('format_version')
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return None
+
+
 def pending_stages(paths):
     stages = []
     if not paths['transit'].is_file():
@@ -312,7 +334,9 @@ def pending_stages(paths):
     if (
             stages
             or not paths['full'].is_file()
-            or not paths['index'].is_file()):
+            or not paths['modes'].is_file()
+            or not paths['index'].is_file()
+            or dataset_format_version(paths) != DATASET_FORMAT_VERSION):
         stages.append('full')
     return stages
 
@@ -334,8 +358,8 @@ def main():
 
     complete = all(
         paths[key].is_file()
-        for key in ('transit', 'access', 'index', 'full')
-    )
+        for key in ('transit', 'access', 'index', 'full', 'modes')
+    ) and dataset_format_version(paths) == DATASET_FORMAT_VERSION
     osrm_process = None
     env = os.environ.copy()
     env['OSRM_URL'] = os.environ.get('OSRM_URL', DEFAULT_OSRM_URL).rstrip('/')
@@ -388,7 +412,8 @@ def main():
                         GENERAL / 'buildDataset.py', 'full',
                         '--pas', args.pas, '--access', paths['access'],
                         '--transit', paths['transit'], '--direct', direct,
-                        '--output', paths['full'], '--index', paths['index'],
+                        '--output', paths['full'], '--modes', paths['modes'],
+                        '--index', paths['index'],
                         '--force',
                     ], env, progress)
             finally:

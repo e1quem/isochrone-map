@@ -2,6 +2,7 @@
 """Single entry point for the car, transit, and isochrone pipeline."""
 import argparse
 import math
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,8 @@ from general import osrm
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / 'scripts'
+CAR_URL = os.environ.get('OSRM_CAR_URL', 'http://127.0.0.1:5012')
+FOOT_URL = os.environ.get('OSRM_FOOT_URL', 'http://127.0.0.1:5011')
 
 
 def parse_coord(value):
@@ -25,12 +28,13 @@ def parse_coord(value):
     return lat, lon
 
 
-def run_script(script_name, arguments):
+def run_script(script_name, arguments, env):
     script_path = SCRIPTS / script_name
     if not script_path.is_file():
         raise FileNotFoundError(f'Script introuvable: {script_path}')
-    subprocess.run([sys.executable, '-B', str(script_path), *arguments],
-                   cwd=ROOT, check=True)
+    subprocess.run(
+        [sys.executable, '-B', str(script_path), *arguments],
+        cwd=ROOT, env=env, check=True)
 
 
 def main():
@@ -46,7 +50,7 @@ def main():
     parser.add_argument('--pas', type=float, default=0.1,
                         help='pas de la grille en km (défaut : 0.1)')
     parser.add_argument('--workers', type=int, default=1,
-                        help='nombre de blocs traités en parallèle (défaut : 1)')
+                        help='requêtes OSRM parallèles, ou blocs si plusieurs (défaut : 1)')
     parser.add_argument('--mode', choices=('full', 'estimation'), default='full',
                         help='mode isochrone (défaut : full)')
     args = parser.parse_args()
@@ -73,22 +77,29 @@ def main():
 
     common = ['--nom', args.nom, '--lat', repr(lat), '--lon', repr(lon),
               '--budget', str(args.budget)]
-    osrm_process = osrm.start(
-        osrm.URL,
-        osrm.find_base(),
-        ROOT / 'data' / 'temp' / 'osrm.log',
-    )
+    env = os.environ | {
+        'OSRM_CAR_URL': CAR_URL,
+        'OSRM_FOOT_URL': FOOT_URL,
+    }
+    processes = []
     try:
+        processes.append(osrm.start(
+            CAR_URL, osrm.profile_base('car'),
+            ROOT / 'data' / 'temp' / 'osrm-car.log'))
+        processes.append(osrm.start(
+            FOOT_URL, osrm.profile_base('foot'),
+            ROOT / 'data' / 'temp' / 'osrm-foot.log'))
         run_script('individual/stations.py', [
             *common, '--pas', str(args.pas),
-        ])
-        run_script('general/trainTransit.py', ['sweep', *common])
+        ], env)
+        run_script('general/trainTransit.py', ['sweep', *common], env)
         run_script('individual/isochrone.py', [
             *common, '--mode', args.mode, '--pas', str(args.pas),
             '--workers', str(args.workers),
-        ])
+        ], env)
     finally:
-        osrm.stop(osrm_process)
+        for process in reversed(processes):
+            osrm.stop(process)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,364 @@
+1992:C 20 Nov 2026 15:29:52.169 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo
+1992:C 20 Nov 2026 15:29:52.170 * Redis version=8.10.3, bits=64, commit=00000000, modified=1, pid=1992, just started
+1992:C 20 Nov 2026 15:29:52.170 * Configuration loaded
+1992:M 20 Nov 2026 15:29:52.170 * monotonic clock: ARM CNTVCT @ 24 ticks/us
+1992:M 20 Nov 2026 15:29:52.171 # Failed to write PID file: Operation not permitted
+1992:M 20 Nov 2026 15:29:52.171 * Running mode=standalone, port=6379.
+1992:M 20 Nov 2026 15:29:52.172 * <bf> RedisBloom version 8.10.1 (Git=unknown)
+1992:M 20 Nov 2026 15:29:52.172 * <bf> Registering configuration options: [
+1992:M 20 Nov 2026 15:29:52.172 * <bf> 	{ bf-error-rate       :      0.01 }
+1992:M 20 Nov 2026 15:29:52.172 * <bf> 	{ bf-initial-size     :       100 }
+1992:M 20 Nov 2026 15:29:52.173 * <bf> 	{ bf-expansion-factor :         2 }
+1992:M 20 Nov 2026 15:29:52.173 * <bf> 	{ cf-bucket-size      :         2 }
+1992:M 20 Nov 2026 15:29:52.173 * <bf> 	{ cf-initial-size     :      1024 }
+1992:M 20 Nov 2026 15:29:52.173 * <bf> 	{ cf-max-iterations   :        20 }
+1992:M 20 Nov 2026 15:29:52.173 * <bf> 	{ cf-expansion-factor :         1 }
+1992:M 20 Nov 2026 15:29:52.173 * <bf> 	{ cf-max-expansions   :        32 }
+1992:M 20 Nov 2026 15:29:52.173 * <bf> ]
+1992:M 20 Nov 2026 15:29:52.174 * Module 'bf' loaded from /opt/homebrew/opt/redis/lib/redis/modules/redisbloom.so
+1992:M 20 Nov 2026 15:29:52.179 * <search> search-workers default: 8 (min of MAX_WORKER_THREADS=16 and CPU cores)
+1992:M 20 Nov 2026 15:29:52.180 * <search> Redis version found by RedisSearch : 8.10.3 - oss
+1992:M 20 Nov 2026 15:29:52.180 * <search> RediSearch version 8.10.1 (Git=)
+1992:M 20 Nov 2026 15:29:52.180 * <search> gc: ON, prefix min length: 2, min word length to stem: 4, prefix max expansions: 200, query timeout (ms): 500, timeout policy: return, oom policy: return, cursor read size: 1000, cursor max idle (ms): 300000, max doctable size: 1000000, max number of search results:  1000000, default scorer: BM25STD, 
+1992:M 20 Nov 2026 15:29:52.180 * <search> Initialized thread pools!
+1992:M 20 Nov 2026 15:29:52.180 * <search> Enabled workers threadpool of size 8
+1992:M 20 Nov 2026 15:29:52.180 * <search> Subscribe to config changes
+1992:M 20 Nov 2026 15:29:52.181 * <search> Subscribe to cluster slot migration events
+1992:M 20 Nov 2026 15:29:52.181 * <search> Subscribe to cluster topology change events
+1992:M 20 Nov 2026 15:29:52.181 * <search> Enabled role change notification
+1992:M 20 Nov 2026 15:29:52.181 * <search> Cluster configuration: AUTO partitions, type: 0, coordinator timeout: 0ms
+1992:M 20 Nov 2026 15:29:52.182 * Module 'search' loaded from /opt/homebrew/opt/redis/lib/redis/modules/redisearch.so
+1992:M 20 Nov 2026 15:29:52.183 * <ReJSON> Created new data type 'ReJSON-RL'
+1992:M 20 Nov 2026 15:29:52.184 * <ReJSON> version: 81000 git sha: unknown branch: unknown
+1992:M 20 Nov 2026 15:29:52.184 * <ReJSON> Exported RedisJSON_V1 API
+1992:M 20 Nov 2026 15:29:52.184 * <ReJSON> Exported RedisJSON_V2 API
+1992:M 20 Nov 2026 15:29:52.184 * <ReJSON> Exported RedisJSON_V3 API
+1992:M 20 Nov 2026 15:29:52.184 * <ReJSON> Exported RedisJSON_V4 API
+1992:M 20 Nov 2026 15:29:52.184 * <ReJSON> Exported RedisJSON_V5 API
+1992:M 20 Nov 2026 15:29:52.184 * <ReJSON> Exported RedisJSON_V6 API
+1992:M 20 Nov 2026 15:29:52.184 * <ReJSON> Exported RedisJSON_V7 API
+1992:M 20 Nov 2026 15:29:52.185 * <ReJSON> Exported RedisJSON_V8 API
+1992:M 20 Nov 2026 15:29:52.185 * <ReJSON> Enabled diskless replication
+1992:M 20 Nov 2026 15:29:52.185 * <ReJSON> Initialized shared string cache, thread safe: true.
+1992:M 20 Nov 2026 15:29:52.185 * Module 'ReJSON' loaded from /opt/homebrew/opt/redis/lib/redis/modules/rejson.so
+1992:M 20 Nov 2026 15:29:52.185 * <search> Acquired RedisJSON_V8 API
+1992:M 20 Nov 2026 15:29:52.187 * <timeseries> RedisTimeSeries version 81001, git_sha=
+1992:M 20 Nov 2026 15:29:52.187 * <timeseries> Redis version found by RedisTimeSeries : 8.10.3 - oss
+1992:M 20 Nov 2026 15:29:52.187 * <timeseries> Registering configuration options: [
+1992:M 20 Nov 2026 15:29:52.187 * <timeseries> 	{ ts-compaction-policy   :              }
+1992:M 20 Nov 2026 15:29:52.187 * <timeseries> 	{ ts-num-threads         :            3 }
+1992:M 20 Nov 2026 15:29:52.187 * <timeseries> 	{ ts-libmr-protocol      :     INTERNAL }
+1992:M 20 Nov 2026 15:29:52.187 * <timeseries> 	{ ts-retention-policy    :            0 }
+1992:M 20 Nov 2026 15:29:52.187 * <timeseries> 	{ ts-duplicate-policy    :        block }
+1992:M 20 Nov 2026 15:29:52.188 * <timeseries> 	{ ts-chunk-size-bytes    :         4096 }
+1992:M 20 Nov 2026 15:29:52.188 * <timeseries> 	{ ts-encoding            :   compressed }
+1992:M 20 Nov 2026 15:29:52.188 * <timeseries> 	{ ts-ignore-max-time-diff:            0 }
+1992:M 20 Nov 2026 15:29:52.188 * <timeseries> 	{ ts-ignore-max-val-diff :     0.000000 }
+1992:M 20 Nov 2026 15:29:52.188 * <timeseries> 	{ ts-topology-events     :         true }
+1992:M 20 Nov 2026 15:29:52.188 * <timeseries> ]
+1992:M 20 Nov 2026 15:29:52.188 * <timeseries> Detected redis oss (cluster-enabled=no)
+1992:M 20 Nov 2026 15:29:52.189 * <timeseries> Subscribe to ASM events
+1992:M 20 Nov 2026 15:29:52.189 * <timeseries> Subscribe to topology changes events
+1992:M 20 Nov 2026 15:29:52.189 * <timeseries> Enabled diskless replication
+1992:M 20 Nov 2026 15:29:52.189 * Module 'timeseries' loaded from /opt/homebrew/opt/redis/lib/redis/modules/redistimeseries.so
+1992:M 20 Nov 2026 15:29:52.189 # Warning: Could not create server TCP listening socket 127.0.0.1:6379: bind: Operation not permitted
+1992:M 20 Nov 2026 15:29:52.189 # Failed listening on port 6379 (tcp), aborting.
+2004:C 20 Nov 2026 15:30:06.542 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo
+2004:C 20 Nov 2026 15:30:06.542 * Redis version=8.10.3, bits=64, commit=00000000, modified=1, pid=2004, just started
+2004:C 20 Nov 2026 15:30:06.542 * Configuration loaded
+2004:M 20 Nov 2026 15:30:06.543 * monotonic clock: ARM CNTVCT @ 24 ticks/us
+2004:M 20 Nov 2026 15:30:06.543 * Running mode=standalone, port=6379.
+2004:M 20 Nov 2026 15:30:06.543 # WARNING: The TCP backlog setting of 511 cannot be enforced because kern.ipc.somaxconn is set to the lower value of 128.
+2004:M 20 Nov 2026 15:30:06.544 * <bf> RedisBloom version 8.10.1 (Git=unknown)
+2004:M 20 Nov 2026 15:30:06.544 * <bf> Registering configuration options: [
+2004:M 20 Nov 2026 15:30:06.544 * <bf> 	{ bf-error-rate       :      0.01 }
+2004:M 20 Nov 2026 15:30:06.544 * <bf> 	{ bf-initial-size     :       100 }
+2004:M 20 Nov 2026 15:30:06.544 * <bf> 	{ bf-expansion-factor :         2 }
+2004:M 20 Nov 2026 15:30:06.544 * <bf> 	{ cf-bucket-size      :         2 }
+2004:M 20 Nov 2026 15:30:06.544 * <bf> 	{ cf-initial-size     :      1024 }
+2004:M 20 Nov 2026 15:30:06.544 * <bf> 	{ cf-max-iterations   :        20 }
+2004:M 20 Nov 2026 15:30:06.544 * <bf> 	{ cf-expansion-factor :         1 }
+2004:M 20 Nov 2026 15:30:06.544 * <bf> 	{ cf-max-expansions   :        32 }
+2004:M 20 Nov 2026 15:30:06.544 * <bf> ]
+2004:M 20 Nov 2026 15:30:06.544 * Module 'bf' loaded from /opt/homebrew/opt/redis/lib/redis/modules/redisbloom.so
+2004:M 20 Nov 2026 15:30:06.550 * <search> search-workers default: 8 (min of MAX_WORKER_THREADS=16 and CPU cores)
+2004:M 20 Nov 2026 15:30:06.550 * <search> Redis version found by RedisSearch : 8.10.3 - oss
+2004:M 20 Nov 2026 15:30:06.550 * <search> RediSearch version 8.10.1 (Git=)
+2004:M 20 Nov 2026 15:30:06.550 * <search> gc: ON, prefix min length: 2, min word length to stem: 4, prefix max expansions: 200, query timeout (ms): 500, timeout policy: return, oom policy: return, cursor read size: 1000, cursor max idle (ms): 300000, max doctable size: 1000000, max number of search results:  1000000, default scorer: BM25STD, 
+2004:M 20 Nov 2026 15:30:06.550 * <search> Initialized thread pools!
+2004:M 20 Nov 2026 15:30:06.550 * <search> Enabled workers threadpool of size 8
+2004:M 20 Nov 2026 15:30:06.550 * <search> Subscribe to config changes
+2004:M 20 Nov 2026 15:30:06.550 * <search> Subscribe to cluster slot migration events
+2004:M 20 Nov 2026 15:30:06.550 * <search> Subscribe to cluster topology change events
+2004:M 20 Nov 2026 15:30:06.550 * <search> Enabled role change notification
+2004:M 20 Nov 2026 15:30:06.550 * <search> Cluster configuration: AUTO partitions, type: 0, coordinator timeout: 0ms
+2004:M 20 Nov 2026 15:30:06.551 * Module 'search' loaded from /opt/homebrew/opt/redis/lib/redis/modules/redisearch.so
+2004:M 20 Nov 2026 15:30:06.552 * <ReJSON> Created new data type 'ReJSON-RL'
+2004:M 20 Nov 2026 15:30:06.552 * <ReJSON> version: 81000 git sha: unknown branch: unknown
+2004:M 20 Nov 2026 15:30:06.552 * <ReJSON> Exported RedisJSON_V1 API
+2004:M 20 Nov 2026 15:30:06.552 * <ReJSON> Exported RedisJSON_V2 API
+2004:M 20 Nov 2026 15:30:06.552 * <ReJSON> Exported RedisJSON_V3 API
+2004:M 20 Nov 2026 15:30:06.552 * <ReJSON> Exported RedisJSON_V4 API
+2004:M 20 Nov 2026 15:30:06.552 * <ReJSON> Exported RedisJSON_V5 API
+2004:M 20 Nov 2026 15:30:06.552 * <ReJSON> Exported RedisJSON_V6 API
+2004:M 20 Nov 2026 15:30:06.552 * <ReJSON> Exported RedisJSON_V7 API
+2004:M 20 Nov 2026 15:30:06.552 * <ReJSON> Exported RedisJSON_V8 API
+2004:M 20 Nov 2026 15:30:06.552 * <ReJSON> Enabled diskless replication
+2004:M 20 Nov 2026 15:30:06.552 * <ReJSON> Initialized shared string cache, thread safe: true.
+2004:M 20 Nov 2026 15:30:06.552 * Module 'ReJSON' loaded from /opt/homebrew/opt/redis/lib/redis/modules/rejson.so
+2004:M 20 Nov 2026 15:30:06.552 * <search> Acquired RedisJSON_V8 API
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> RedisTimeSeries version 81001, git_sha=
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> Redis version found by RedisTimeSeries : 8.10.3 - oss
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> Registering configuration options: [
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> 	{ ts-compaction-policy   :              }
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> 	{ ts-num-threads         :            3 }
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> 	{ ts-libmr-protocol      :     INTERNAL }
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> 	{ ts-retention-policy    :            0 }
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> 	{ ts-duplicate-policy    :        block }
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> 	{ ts-chunk-size-bytes    :         4096 }
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> 	{ ts-encoding            :   compressed }
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> 	{ ts-ignore-max-time-diff:            0 }
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> 	{ ts-ignore-max-val-diff :     0.000000 }
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> 	{ ts-topology-events     :         true }
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> ]
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> Detected redis oss (cluster-enabled=no)
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> Subscribe to ASM events
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> Subscribe to topology changes events
+2004:M 20 Nov 2026 15:30:06.553 * <timeseries> Enabled diskless replication
+2004:M 20 Nov 2026 15:30:06.553 * Module 'timeseries' loaded from /opt/homebrew/opt/redis/lib/redis/modules/redistimeseries.so
+2004:M 20 Nov 2026 15:30:06.554 * Server initialized
+2004:M 20 Nov 2026 15:30:06.554 * <search> LOAD start source=RDB_FILE sst=false disk=rebuild-from-keyspace
+2004:M 20 Nov 2026 15:30:06.554 * Loading RDB produced by version 8.10.3
+2004:M 20 Nov 2026 15:30:06.554 * RDB age 80017 seconds
+2004:M 20 Nov 2026 15:30:06.554 * RDB memory usage when created 3131.27 Mb
+2004:M 20 Nov 2026 15:30:06.574 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:06.683 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:06.785 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:06.890 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:06.997 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:07.101 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:07.211 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:07.314 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:07.421 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:07.531 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:07.641 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:07.750 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:07.852 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:07.954 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:08.060 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:08.165 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:08.270 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:08.377 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:08.482 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:08.586 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:08.694 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:08.798 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:08.901 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:09.007 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:09.113 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:09.220 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:09.327 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:09.443 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:09.554 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:09.656 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:09.761 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:09.870 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:09.980 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:10.088 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:10.193 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:10.304 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:10.422 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:10.536 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:10.647 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:10.753 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:10.861 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:10.971 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:11.081 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:11.184 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:11.297 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:11.407 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:11.510 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:11.623 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:11.736 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:11.844 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:11.956 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:12.072 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:12.175 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:12.282 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:12.391 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:12.500 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:12.605 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:12.709 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:12.815 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:12.920 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:13.029 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:13.133 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:13.240 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:13.342 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:13.449 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:13.556 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:13.661 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:13.772 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:13.873 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:13.978 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:14.082 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:14.187 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:14.295 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:14.401 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:14.511 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:14.615 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:14.715 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:14.825 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:14.935 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:15.044 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:15.152 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:15.258 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:15.368 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:15.470 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:15.576 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:15.689 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:15.797 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:15.900 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:16.008 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:16.119 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:16.223 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:16.329 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:16.434 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:16.543 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:16.652 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:16.762 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:16.870 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:16.978 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:17.090 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:17.201 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:17.310 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:17.413 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:17.520 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:17.637 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:17.738 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:17.844 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:17.956 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:18.067 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:18.178 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:18.285 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:18.399 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:18.506 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:18.621 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:18.733 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:18.837 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:18.943 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:19.050 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:19.153 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:19.263 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:19.371 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:19.480 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:19.587 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:19.691 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:19.798 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:19.906 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:20.020 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:20.133 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:20.243 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:20.351 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:20.454 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:20.563 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:20.668 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:20.777 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:20.885 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:20.996 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:21.098 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:21.211 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:21.312 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:21.420 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:21.520 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:21.624 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:21.728 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:21.837 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:21.943 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:22.058 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:22.161 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:22.273 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:22.377 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:22.483 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:22.586 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:22.691 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:22.805 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:22.906 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:23.009 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:23.118 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:23.229 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:23.336 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:23.445 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:23.557 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:23.671 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:23.785 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:23.895 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:23.999 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:24.109 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:24.217 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:24.327 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:24.439 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:24.550 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:24.658 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:24.769 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:24.871 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:24.983 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:25.092 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:25.203 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:25.309 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:25.410 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:25.518 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:25.628 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:25.736 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:25.841 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:25.949 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:26.061 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:26.169 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:26.278 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:26.389 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:26.497 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:26.609 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:26.719 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:26.831 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:26.945 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:27.056 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:27.164 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:27.275 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:27.384 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:27.493 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:27.608 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:27.719 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:27.830 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:27.937 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:28.045 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:28.157 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:28.268 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:28.382 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:28.492 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:28.593 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:28.693 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:28.804 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:28.917 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:29.022 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:29.131 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:29.243 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:29.357 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:29.470 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:29.580 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:29.684 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:29.797 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:29.909 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:30.020 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:30.130 * <search> Draining workers thread pool with threshold 100
+2004:M 20 Nov 2026 15:30:30.166 * Done loading RDB, keys loaded: 5375712, keys expired: 0.
+2004:M 20 Nov 2026 15:30:30.166 * <search> LOAD end disk=rebuild-from-keyspace ok=true
+2004:M 20 Nov 2026 15:30:30.166 * DB loaded from disk: 23.612 seconds
+2004:M 20 Nov 2026 15:30:30.166 * Ready to accept connections tcp
+2004:M 20 Nov 2026 15:30:30.166 # WARNING: Redis does not require authentication. Redis will accept connections from any local client.
+2004:signal-handler (1795185030) Received SIGTERM scheduling shutdown...
+2004:M 20 Nov 2026 15:30:30.368 * User requested shutdown...
+2004:M 20 Nov 2026 15:30:30.368 * Saving the final RDB snapshot before exiting.
+2004:M 20 Nov 2026 15:30:44.704 * BGSAVE done, 5375712 keys saved, 0 keys skipped, 880155247 bytes written.
+2004:M 20 Nov 2026 15:30:44.736 * DB saved on disk
+2004:M 20 Nov 2026 15:30:44.736 * Removing the pid file.
+2004:M 20 Nov 2026 15:30:44.736 # Redis is now ready to exit, bye bye...

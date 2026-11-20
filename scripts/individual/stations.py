@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Find GTFS stations reachable by car from a supplied origin using OSRM."""
+"""Find GTFS stations reachable by car or on foot from a supplied origin."""
 import argparse
 import csv
 import json
+import math
 import os
 import sys
 import time
@@ -16,6 +17,50 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 TEMP_DIR = os.path.join(ROOT, 'data/temp')
 STOPS_CSV = os.path.join(ROOT, 'data', 'Export_OpenData_SNCF_GTFS_NewTripId', 'stops.txt')
 MAX_DESTINATIONS = 500
+CAR_URL = os.environ.get('OSRM_CAR_URL', osrm.URL)
+FOOT_URL = os.environ.get('OSRM_FOOT_URL', 'http://127.0.0.1:5011')
+MAX_CAR_KMH = 150
+MAX_FOOT_KMH = 7
+
+
+def distance_km(lat1, lon1, lat2, lon2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = p2 - p1
+    dl = math.radians(lon2 - lon1)
+    a = (
+        math.sin(dp / 2) ** 2
+        + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    )
+    return 2 * 6371.0088 * math.asin(min(1.0, math.sqrt(a)))
+
+
+def access_times(origin, stations, snap_limit_m, budget_seconds, url):
+    errors = []
+    snap = osrm.nearest_distance(origin, errors, url)
+    if snap is None:
+        raise RuntimeError(errors[-1])
+    if snap > snap_limit_m:
+        return {}
+    times = {}
+    for offset in range(0, len(stations), MAX_DESTINATIONS):
+        batch = stations[offset:offset + MAX_DESTINATIONS]
+        destinations = [
+            (row['stop_id'], row['_lat'], row['_lon']) for row in batch
+        ]
+        payload = osrm.table_matrix(
+            [origin], destinations, errors,
+            f'stations {offset // MAX_DESTINATIONS + 1}', url)
+        if payload is None:
+            raise RuntimeError(errors[-1])
+        for station, duration, waypoint in zip(
+                batch, payload['durations'][0], payload['destinations']):
+            snap = waypoint.get('distance')
+            if snap is None or float(snap) > snap_limit_m or duration is None:
+                continue
+            seconds = float(duration)
+            if seconds <= budget_seconds:
+                times[station['stop_id']] = seconds
+    return times
 
 
 def main():
@@ -32,7 +77,7 @@ def main():
         parser.error('--budget doit être un entier strictement positif')
     if args.pas <= 0:
         parser.error('--pas doit être strictement positif')
-    snap_limit_m = args.pas * 1000
+    snap_limit_m = args.pas * 2000
     started = time.perf_counter()
     os.makedirs(TEMP_DIR, exist_ok=True)
     output_csv = os.path.join(TEMP_DIR, f'stations{args.nom}_{budget_tag(args.budget)}.csv')
@@ -50,42 +95,46 @@ def main():
                              'stop_lat': row['stop_lat'], 'stop_lon': row['stop_lon'],
                              '_lat': lat, '_lon': lon})
 
-    errors = []
     origin = {'name': args.nom, 'lat': args.lat, 'lon': args.lon}
-    origin_snap = osrm.nearest_distance(origin, errors)
-    if origin_snap is None:
-        raise RuntimeError(errors[-1])
-    if origin_snap > snap_limit_m:
+    car_km = args.budget / 60 * MAX_CAR_KMH
+    car_stations = [
+        station for station in stations
+        if distance_km(args.lat, args.lon, station['_lat'], station['_lon'])
+        <= car_km
+    ]
+    car_times = access_times(
+        origin, car_stations, snap_limit_m, args.budget * 60, CAR_URL)
+    foot_km = args.budget / 60 * MAX_FOOT_KMH
+    foot_stations = [
+        station for station in stations
+        if distance_km(args.lat, args.lon, station['_lat'], station['_lon'])
+        <= foot_km
+    ]
+    foot_times = access_times(
+        origin, foot_stations, snap_limit_m, args.budget * 60, FOOT_URL)
+    if not car_times and not foot_times:
         raise RuntimeError(
-            f'L’origine est à {origin_snap:.0f} m du réseau, '
-            f'au-delà du seuil de {snap_limit_m:.0f} m')
+            f'Aucune gare accessible en voiture ou à pied depuis '
+            f'l’origine, seuil de snap {snap_limit_m:.0f} m')
 
     kept = []
-    for offset in range(0, len(stations), MAX_DESTINATIONS):
-        batch = stations[offset:offset + MAX_DESTINATIONS]
-        destinations = [
-            (row['stop_id'], row['_lat'], row['_lon']) for row in batch
-        ]
-        payload = osrm.table_matrix(
-            [origin], destinations, errors,
-            f'stations {offset // MAX_DESTINATIONS + 1}')
-        if payload is None:
-            raise RuntimeError(errors[-1])
-        for station, duration, waypoint in zip(
-                batch, payload['durations'][0], payload['destinations']):
-            snap = waypoint.get('distance')
-            if snap is None or float(snap) > snap_limit_m or duration is None:
-                continue
-            seconds = float(duration)
-            if seconds > args.budget * 60:
-                continue
-            kept.append({k: station[k] for k in ('stop_id', 'stop_name', 'stop_lat', 'stop_lon')} |
-                        {'seconds_voiture': f'{seconds:.3f}'})
+    for station in stations:
+        car = car_times.get(station['stop_id'])
+        foot = foot_times.get(station['stop_id'])
+        if car is None and foot is None:
+            continue
+        kept.append({
+            **{k: station[k] for k in (
+                'stop_id', 'stop_name', 'stop_lat', 'stop_lon')},
+            'seconds_voiture': '' if car is None else f'{car:.3f}',
+            'seconds_pied': '' if foot is None else f'{foot:.3f}',
+        })
 
     csv_tmp = f'{output_csv}.tmp'
     with open(csv_tmp, 'w', encoding='utf-8', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=['stop_id', 'stop_name', 'stop_lat', 'stop_lon',
-                                               'seconds_voiture'], lineterminator='\n')
+                                               'seconds_voiture', 'seconds_pied'],
+                                lineterminator='\n')
         writer.writeheader()
         writer.writerows(kept)
     metadata_tmp = f'{metadata_path}.tmp'
@@ -96,6 +145,7 @@ def main():
             'stations_csv': os.path.basename(output_csv),
             'pas_km': args.pas,
             'snap_limit_m': snap_limit_m,
+            'modes': ['voiture', 'pied'],
         }, metadata_file, ensure_ascii=False, indent=2)
     os.replace(csv_tmp, output_csv)
     os.replace(metadata_tmp, metadata_path)

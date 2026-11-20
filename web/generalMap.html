@@ -2,24 +2,45 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Isochrone ORIGIN_NAME — DURATION h</title>
+  <title>Isochrone ORIGIN_LAT, ORIGIN_LON</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
   <style>
-    html,body,#map{height:100%;margin:0}
-    .legend{padding:9px 11px;background:#ffffffed;border-radius:8px;box-shadow:0 1px 8px #0003;line-height:1.5;font:12px system-ui,sans-serif}
+    html,body{height:100%;margin:0;font-family:Arial,sans-serif}
+    body{display:flex;flex-direction:column;background:#fff}
+    #map { flex: 1; }
+    .leaflet-container, .leaflet-interactive, .leaflet-container canvas, .leaflet-grab, .leaflet-dragging .leaflet-grab { cursor: crosshair !important; }
+    .leaflet-container:focus, .leaflet-container *:focus { outline: none !important; }
+    .legend{padding:9px 11px;background:#ffffffed;border-radius:8px;box-shadow:0 1px 8px #0003;line-height:1.5;font:14px system-ui,sans-serif}
     .legend i{display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:2px}
-    .title{position:absolute;z-index:1000;top:12px;left:58px;padding:10px 13px;background:#ffffffed;border-radius:8px;font:600 14px system-ui,sans-serif;box-shadow:0 1px 8px #0003}
+    #tip { position: fixed; display: none; pointer-events: none; z-index: 2000; background: #fff; border: 1px solid #000; padding: 2px 5px; font-size: 10px;}
   </style>
+
 </head>
 <body>
+    <div style="margin-left:10px;margin-bottom:4px;font-size:14px">Coordonnées : ORIGIN_LAT, ORIGIN_LON | Budget : BUDGET_MINUTES min | Pas : GRID_SPACING_KM km
+    <label for="hov" style="margin-left:15px">Curseur :</label>
+    <input id="hov" type="checkbox" style="vertical-align:middle">
+  </div>
   <div id="map"></div>
-  <div class="title">Isochrone voiture + transports — DURATION h</div>
+  <div id="tip"></div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const points = __POINTS__;
-    const colors = __COLORS__;
-    const labels = __LABELS__;
+    const BINS = [
+      '#051c66', '#092775', '#0d3284', '#113e92', '#1649a1', '#1a54b0',
+      '#1e5fbf', '#1a6dc2', '#167bc6', '#1388c9', '#0f96cc', '#17a0cd',
+      '#1fa9cd', '#27b3ce', '#2fbccf', '#3fc2cb', '#4fc9c7', '#5fcfc3',
+      '#6fd6bf', '#83dcb9', '#97e2b3', '#abe7ae', '#bfeda8', '#caf0a7',
+      '#d6f4a6', '#e1f7a6', '#ecfba5', '#f1fcaf', '#f5fdb9', '#fafec2',
+      '#ffffcc', '#ffffd4', '#ffffdd', '#ffffe5', '#ffffee'
+    ];
+    const bands = Math.max(1, Math.ceil(BUDGET_MINUTES * 2));
+    function colorFor(minutes) {
+      const band = Math.floor(minutes * 2);
+      return BINS[Math.min(BINS.length - 1,
+        Math.floor(band * BINS.length / bands))];
+    }
     const halfLat = GRID_LAT_STEP / 2;
     const halfLon = GRID_LON_STEP / 2;
     const map = L.map('map', {preferCanvas: true}).setView([ORIGIN_LAT, ORIGIN_LON], 6);
@@ -27,33 +48,66 @@
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap'
     }).addTo(map);
+    function fmt(m) {
+      const totalSec = Math.round(m * 60);
+      const h = Math.floor(totalSec / 3600);
+      const min = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      return h + 'h ' + String(min).padStart(2, '0') + 'min ' + String(s).padStart(2, '0') + 's';
+    }
+    document.getElementById('hov').addEventListener('change', e => {
+      if (!e.target.checked) document.getElementById('tip').style.display = 'none';
+    });
     const renderer = L.canvas({padding: .25});
     const bounds = [];
     for (const point of points) {
-      const bin = Math.min(colors.length - 1, Math.floor(point.minutes / 30));
+      const color = colorFor(point.minutes);
       L.rectangle([
         [point.lat - halfLat, point.lon - halfLon],
         [point.lat + halfLat, point.lon + halfLon]
       ], {
-        renderer, color: colors[bin], weight: 0, opacity: 0,
-        fillColor: colors[bin], fillOpacity: .72
-      }).bindPopup('Temps total : ' + point.minutes.toFixed(1) + ' min').addTo(map);
+        renderer, color, weight: 0, opacity: 0,
+        fillColor: color, fillOpacity: .72
+      }).addTo(map)
+        .on('mousemove', e => {
+          const tip = document.getElementById('tip');
+          if (!document.getElementById('hov').checked) { tip.style.display = 'none'; return; }
+          tip.textContent = fmt(point.minutes);
+          tip.style.left = (e.originalEvent.clientX + 14) + 'px';
+          tip.style.top = (e.originalEvent.clientY + 14) + 'px';
+          tip.style.display = 'block';
+        })
+        .on('mouseout', () => { document.getElementById('tip').style.display = 'none'; });
       bounds.push([point.lat, point.lon]);
     }
+    // L.marker([ORIGIN_LAT, ORIGIN_LON]) // basic marker drawing
+
+    // drawing markers with boundaries : 
+    const idx = p => [
+      Math.round((p.lat - ORIGIN_LAT) / GRID_LAT_STEP),
+      Math.round((p.lon - ORIGIN_LON) / GRID_LON_STEP)
+    ];
+    const cells = new Set(points.map(p => idx(p).join(',')));
+    const edges = [];
+    for (const p of points) {
+      const [i, j] = idx(p);
+      const s = p.lat - halfLat, n = p.lat + halfLat;
+      const w = p.lon - halfLon, e = p.lon + halfLon;
+      if (!cells.has((i + 1) + ',' + j)) edges.push([[n, w], [n, e]]);
+      if (!cells.has((i - 1) + ',' + j)) edges.push([[s, w], [s, e]]);
+      if (!cells.has(i + ',' + (j + 1))) edges.push([[s, e], [n, e]]);
+      if (!cells.has(i + ',' + (j - 1))) edges.push([[s, w], [n, w]]);
+    }
+    L.polyline(edges, {
+      renderer, color: '#000', weight: 1, opacity: .5, interactive: false // réglages pour le poids et l'opacité
+    }).addTo(map);
     L.marker([ORIGIN_LAT, ORIGIN_LON])
+    // end of drawing markers with boundaries
+
       .bindPopup('<b>ORIGIN_NAME</b><br>Origine')
       .addTo(map);
     bounds.push([ORIGIN_LAT, ORIGIN_LON]);
     if (bounds.length) map.fitBounds(bounds, {padding: [20, 20]});
-    const legend = L.control({position: 'bottomright'});
-    legend.onAdd = () => {
-      const div = L.DomUtil.create('div', 'legend');
-      div.innerHTML = '<b>Temps total</b><br>' + labels.map(
-        (label, index) => '<i style="background:' + colors[index] + '"></i>' + label
-      ).join('<br>');
-      return div;
-    };
-    legend.addTo(map);
   </script>
 </body>
 </html>

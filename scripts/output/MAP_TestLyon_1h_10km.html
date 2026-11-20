@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Isochrone 45.764, 4.8357</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+  <style>
+    html,body{height:100%;margin:0;font-family:Arial,sans-serif}
+    body{display:flex;flex-direction:column;background:#fff}
+    #map { flex: 1; }
+    .leaflet-container, .leaflet-interactive, .leaflet-container canvas, .leaflet-grab, .leaflet-dragging .leaflet-grab { cursor: crosshair !important; }
+    .leaflet-container:focus, .leaflet-container *:focus { outline: none !important; }
+    .legend{padding:9px 11px;background:#ffffffed;border-radius:8px;box-shadow:0 1px 8px #0003;line-height:1.5;font:14px system-ui,sans-serif}
+    .legend i{display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:2px}
+    #tip { position: fixed; display: none; pointer-events: none; z-index: 2000; background: #fff; border: 1px solid #000; padding: 2px 5px; font-size: 10px;}
+  </style>
+
+</head>
+<body>
+    <div style="margin-left:10px;margin-bottom:4px;font-size:14px">Coordonnées : 45.764, 4.8357 | Budget : 60 min | Pas : 10 km
+    <label for="hov" style="margin-left:15px">Curseur :</label>
+    <input id="hov" type="checkbox" style="vertical-align:middle">
+  </div>
+  <div id="map"></div>
+  <div id="tip"></div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const points = [{"lat":44.87611853050947,"lon":4.898716086580673,"minutes":57.05833333333333},{"lat":44.966050631773015,"lon":4.898716086580673,"minutes":52.775},{"lat":44.966050631773015,"lon":5.02762966780648,"minutes":50.81666666666667},{"lat":45.055982733036565,"lon":4.898716086580673,"minutes":57.82666666666667},{"lat":45.055982733036565,"lon":5.02762966780648,"minutes":57.17333333333333},{"lat":45.23584693556366,"lon":4.640888924129058,"minutes":58.535},{"lat":45.23584693556366,"lon":4.769802505354866,"minutes":59.01833333333333},{"lat":45.23584693556366,"lon":4.898716086580673,"minutes":59.475},{"lat":45.3257790368272,"lon":4.769802505354866,"minutes":43.92333333333333},{"lat":45.3257790368272,"lon":4.898716086580673,"minutes":51.00166666666667},{"lat":45.3257790368272,"lon":5.02762966780648,"minutes":54.45333333333333},{"lat":45.41571113809075,"lon":4.383061761677444,"minutes":52.513333333333335},{"lat":45.41571113809075,"lon":4.511975342903251,"minutes":51.26166666666666},{"lat":45.41571113809075,"lon":4.640888924129058,"minutes":54.215},{"lat":45.41571113809075,"lon":4.769802505354866,"minutes":37.153333333333336},{"lat":45.41571113809075,"lon":4.898716086580673,"minutes":40.77333333333333},{"lat":45.41571113809075,"lon":5.02762966780648,"minutes":46.075},{"lat":45.41571113809075,"lon":5.156543249032287,"minutes":52.66166666666666},{"lat":45.41571113809075,"lon":5.414370411483901,"minutes":57.505},{"lat":45.50564323935429,"lon":4.383061761677444,"minutes":55.825},{"lat":45.50564323935429,"lon":4.511975342903251,"minutes":42.281666666666666},{"lat":45.50564323935429,"lon":4.640888924129058,"minutes":39.11},{"lat":45.50564323935429,"lon":4.769802505354866,"minutes":41.919999999999995},{"lat":45.50564323935429,"lon":4.898716086580673,"minutes":28.230000000000004},{"lat":45.50564323935429,"lon":5.02762966780648,"minutes":37.19333333333334},{"lat":45.50564323935429,"lon":5.156543249032287,"minutes":46.93333333333333},{"lat":45.50564323935429,"lon":5.285456830258094,"minutes":45.85666666666667},{"lat":45.50564323935429,"lon":5.414370411483901,"minutes":50.693333333333335},{"lat":45.50564323935429,"lon":5.543283992709709,"minutes":59.29833333333333},{"lat":45.59557534061784,"lon":4.511975342903251,"minutes":48.41166666666666},{"lat":45.59557534061784,"lon":4.640888924129058,"minutes":31.868333333333332},{"lat":45.59557534061784,"lon":4.769802505354866,"minutes":23.465},{"lat":45.59557534061784,"lon":4.898716086580673,"minutes":32.21333333333334},{"lat":45.59557534061784,"lon":5.02762966780648,"minutes":35.92666666666666},{"lat":45.59557534061784,"lon":5.156543249032287,"minutes":34.24166666666667},{"lat":45.59557534061784,"lon":5.285456830258094,"minutes":33.696666666666665},{"lat":45.59557534061784,"lon":5.414370411483901,"minutes":48.705000000000005},{"lat":45.59557534061784,"lon":5.543283992709709,"minutes":53.53666666666666},{"lat":45.59557534061784,"lon":5.672197573935516,"minutes":57.20666666666667},{"lat":45.685507441881384,"lon":4.383061761677444,"minutes":57.22833333333333},{"lat":45.685507441881384,"lon":4.511975342903251,"minutes":48.401666666666664},{"lat":45.685507441881384,"lon":4.640888924129058,"minutes":31.951666666666664},{"lat":45.685507441881384,"lon":4.769802505354866,"minutes":17.778333333333332},{"lat":45.685507441881384,"lon":4.898716086580673,"minutes":17.67},{"lat":45.685507441881384,"lon":5.02762966780648,"minutes":26.83833333333333},{"lat":45.685507441881384,"lon":5.156543249032287,"minutes":35.02833333333333},{"lat":45.685507441881384,"lon":5.285456830258094,"minutes":44.401666666666664},{"lat":45.685507441881384,"lon":5.414370411483901,"minutes":53.516666666666666},{"lat":45.775439543144934,"lon":4.254148180451637,"minutes":59.665},{"lat":45.775439543144934,"lon":4.383061761677444,"minutes":52.13},{"lat":45.775439543144934,"lon":4.511975342903251,"minutes":46.86},{"lat":45.775439543144934,"lon":4.640888924129058,"minutes":30.675},{"lat":45.775439543144934,"lon":4.769802505354866,"minutes":14.223333333333333},{"lat":45.775439543144934,"lon":4.898716086580673,"minutes":14.923333333333334},{"lat":45.775439543144934,"lon":5.02762966780648,"minutes":24.511666666666667},{"lat":45.775439543144934,"lon":5.156543249032287,"minutes":31.166666666666668},{"lat":45.775439543144934,"lon":5.285456830258094,"minutes":41.89833333333333},{"lat":45.775439543144934,"lon":5.414370411483901,"minutes":54.108333333333334},{"lat":45.86537164440848,"lon":4.12523459922583,"minutes":53.78666666666666},{"lat":45.86537164440848,"lon":4.254148180451637,"minutes":41.44833333333334},{"lat":45.86537164440848,"lon":4.383061761677444,"minutes":35.855000000000004},{"lat":45.86537164440848,"lon":4.511975342903251,"minutes":34.68666666666666},{"lat":45.86537164440848,"lon":4.640888924129058,"minutes":28.215},{"lat":45.86537164440848,"lon":4.769802505354866,"minutes":25.2},{"lat":45.86537164440848,"lon":4.898716086580673,"minutes":19.346666666666668},{"lat":45.86537164440848,"lon":5.02762966780648,"minutes":28.118333333333332},{"lat":45.86537164440848,"lon":5.156543249032287,"minutes":26.970000000000002},{"lat":45.86537164440848,"lon":5.285456830258094,"minutes":32.281666666666666},{"lat":45.86537164440848,"lon":5.414370411483901,"minutes":45.40833333333333},{"lat":45.955303745672026,"lon":4.12523459922583,"minutes":57.14333333333333},{"lat":45.955303745672026,"lon":4.254148180451637,"minutes":51.894999999999996},{"lat":45.955303745672026,"lon":4.383061761677444,"minutes":49.593333333333334},{"lat":45.955303745672026,"lon":4.511975342903251,"minutes":43.15333333333333},{"lat":45.955303745672026,"lon":4.640888924129058,"minutes":36.55833333333333},{"lat":45.955303745672026,"lon":4.769802505354866,"minutes":28.333333333333332},{"lat":45.955303745672026,"lon":4.898716086580673,"minutes":30.615000000000002},{"lat":45.955303745672026,"lon":5.02762966780648,"minutes":29.886666666666667},{"lat":45.955303745672026,"lon":5.156543249032287,"minutes":35.71666666666667},{"lat":45.955303745672026,"lon":5.285456830258094,"minutes":38.03},{"lat":45.955303745672026,"lon":5.414370411483901,"minutes":52.945},{"lat":45.955303745672026,"lon":5.543283992709709,"minutes":52.70333333333333},{"lat":46.04523584693557,"lon":4.511975342903251,"minutes":51.059999999999995},{"lat":46.04523584693557,"lon":4.640888924129058,"minutes":37.86333333333334},{"lat":46.04523584693557,"lon":4.769802505354866,"minutes":33.87},{"lat":46.04523584693557,"lon":4.898716086580673,"minutes":39.20666666666667},{"lat":46.04523584693557,"lon":5.02762966780648,"minutes":33.175},{"lat":46.04523584693557,"lon":5.156543249032287,"minutes":40.20166666666667},{"lat":46.04523584693557,"lon":5.285456830258094,"minutes":45.90833333333333},{"lat":46.04523584693557,"lon":5.414370411483901,"minutes":48.75666666666667},{"lat":46.13516794819911,"lon":4.511975342903251,"minutes":58.04666666666667},{"lat":46.13516794819911,"lon":4.640888924129058,"minutes":43.10333333333333},{"lat":46.13516794819911,"lon":4.769802505354866,"minutes":39.544999999999995},{"lat":46.13516794819911,"lon":4.898716086580673,"minutes":46.766666666666666},{"lat":46.13516794819911,"lon":5.02762966780648,"minutes":44.875},{"lat":46.13516794819911,"lon":5.156543249032287,"minutes":43.61333333333333},{"lat":46.13516794819911,"lon":5.285456830258094,"minutes":45.72833333333333},{"lat":46.13516794819911,"lon":5.414370411483901,"minutes":56.68666666666666},{"lat":46.13516794819911,"lon":5.543283992709709,"minutes":50.736666666666665},{"lat":46.22510004946266,"lon":4.640888924129058,"minutes":53.108333333333334},{"lat":46.22510004946266,"lon":4.769802505354866,"minutes":44.27833333333333},{"lat":46.22510004946266,"lon":4.898716086580673,"minutes":51.47666666666667},{"lat":46.22510004946266,"lon":5.02762966780648,"minutes":54.151666666666664},{"lat":46.22510004946266,"lon":5.156543249032287,"minutes":58.18833333333334},{"lat":46.22510004946266,"lon":5.285456830258094,"minutes":55.64833333333333},{"lat":46.22510004946266,"lon":5.414370411483901,"minutes":59.98166666666667},{"lat":46.3150321507262,"lon":4.511975342903251,"minutes":57.57},{"lat":46.3150321507262,"lon":4.640888924129058,"minutes":53.026666666666664},{"lat":46.3150321507262,"lon":4.769802505354866,"minutes":41.583333333333336},{"lat":46.3150321507262,"lon":4.898716086580673,"minutes":47.7},{"lat":46.3150321507262,"lon":5.02762966780648,"minutes":55.66},{"lat":46.3150321507262,"lon":5.156543249032287,"minutes":59.32666666666667},{"lat":46.40496425198975,"lon":4.511975342903251,"minutes":55.74333333333333},{"lat":46.40496425198975,"lon":4.640888924129058,"minutes":48.348333333333336},{"lat":46.40496425198975,"lon":4.769802505354866,"minutes":54.51166666666666},{"lat":46.40496425198975,"lon":4.898716086580673,"minutes":59.27333333333333},{"lat":46.494896353253296,"lon":4.898716086580673,"minutes":56.983333333333334},{"lat":46.584828454516845,"lon":4.898716086580673,"minutes":56.53333333333333},{"lat":46.76469265704394,"lon":4.511975342903251,"minutes":54.17666666666666}];
+    const BINS = [
+      '#051c66', '#092775', '#0d3284', '#113e92', '#1649a1', '#1a54b0',
+      '#1e5fbf', '#1a6dc2', '#167bc6', '#1388c9', '#0f96cc', '#17a0cd',
+      '#1fa9cd', '#27b3ce', '#2fbccf', '#3fc2cb', '#4fc9c7', '#5fcfc3',
+      '#6fd6bf', '#83dcb9', '#97e2b3', '#abe7ae', '#bfeda8', '#caf0a7',
+      '#d6f4a6', '#e1f7a6', '#ecfba5', '#f1fcaf', '#f5fdb9', '#fafec2',
+      '#ffffcc', '#ffffd4', '#ffffdd', '#ffffe5', '#ffffee'
+    ];
+    const bands = Math.max(1, Math.ceil(60 * 2));
+    function colorFor(minutes) {
+      const band = Math.floor(minutes * 2);
+      return BINS[Math.min(BINS.length - 1,
+        Math.floor(band * BINS.length / bands))];
+    }
+    const halfLat = 0.08993210126354603 / 2;
+    const halfLon = 0.12891358122580718 / 2;
+    const map = L.map('map', {preferCanvas: true}).setView([45.764, 4.8357], 6);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap'
+    }).addTo(map);
+    function fmt(m) {
+      const totalSec = Math.round(m * 60);
+      const h = Math.floor(totalSec / 3600);
+      const min = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      return h + 'h ' + String(min).padStart(2, '0') + 'min ' + String(s).padStart(2, '0') + 's';
+    }
+    document.getElementById('hov').addEventListener('change', e => {
+      if (!e.target.checked) document.getElementById('tip').style.display = 'none';
+    });
+    const renderer = L.canvas({padding: .25});
+    const bounds = [];
+    for (const point of points) {
+      const color = colorFor(point.minutes);
+      L.rectangle([
+        [point.lat - halfLat, point.lon - halfLon],
+        [point.lat + halfLat, point.lon + halfLon]
+      ], {
+        renderer, color, weight: 0, opacity: 0,
+        fillColor: color, fillOpacity: .72
+      }).addTo(map)
+        .on('mousemove', e => {
+          const tip = document.getElementById('tip');
+          if (!document.getElementById('hov').checked) { tip.style.display = 'none'; return; }
+          tip.textContent = fmt(point.minutes);
+          tip.style.left = (e.originalEvent.clientX + 14) + 'px';
+          tip.style.top = (e.originalEvent.clientY + 14) + 'px';
+          tip.style.display = 'block';
+        })
+        .on('mouseout', () => { document.getElementById('tip').style.display = 'none'; });
+      bounds.push([point.lat, point.lon]);
+    }
+    // L.marker([45.764, 4.8357]) // basic marker drawing
+
+    // drawing markers with boundaries : 
+    const idx = p => [
+      Math.round((p.lat - 45.764) / 0.08993210126354603),
+      Math.round((p.lon - 4.8357) / 0.12891358122580718)
+    ];
+    const cells = new Set(points.map(p => idx(p).join(',')));
+    const edges = [];
+    for (const p of points) {
+      const [i, j] = idx(p);
+      const s = p.lat - halfLat, n = p.lat + halfLat;
+      const w = p.lon - halfLon, e = p.lon + halfLon;
+      if (!cells.has((i + 1) + ',' + j)) edges.push([[n, w], [n, e]]);
+      if (!cells.has((i - 1) + ',' + j)) edges.push([[s, w], [s, e]]);
+      if (!cells.has(i + ',' + (j + 1))) edges.push([[s, e], [n, e]]);
+      if (!cells.has(i + ',' + (j - 1))) edges.push([[s, w], [n, w]]);
+    }
+    L.polyline(edges, {
+      renderer, color: '#000', weight: 1, opacity: .5, interactive: false // réglages pour le poids et l'opacité
+    }).addTo(map);
+    L.marker([45.764, 4.8357])
+    // end of drawing markers with boundaries
+
+      .bindPopup('<b>TestLyon</b><br>Origine')
+      .addTo(map);
+    bounds.push([45.764, 4.8357]);
+    if (bounds.length) map.fitBounds(bounds, {padding: [20, 20]});
+  </script>
+</body>
+</html>
