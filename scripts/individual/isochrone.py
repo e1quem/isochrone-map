@@ -530,10 +530,11 @@ def run_full(sources, blocks, args, output_paths):
     block_sources = {str(i): [source_key(source) for source in block]
                      for i, block in enumerate(blocks, 1)}
     signature = {
-        'script_version': 12,
+        'script_version': 13,
         'name': args.nom, 'lat': args.lat, 'lon': args.lon,
         'budget_minutes': BUDGET_MINUTES, 'pas_km': GRID_SPACING_KM,
         'pas_grossier_km': COARSE_SPACING_KM,
+        'access_pas_km': ACCESS_SPACING_KM,
         'block_sources': block_sources,
     }
     state = load_checkpoint(output_paths['checkpoint'], signature)
@@ -649,7 +650,7 @@ def main():
     COARSE_LAT_STEP = COARSE_SPACING_KM / 111.195
     COARSE_LON_STEP = COARSE_SPACING_KM / (
         111.195 * math.cos(math.radians(args.lat)))
-    with np.load(osrm.dataset_paths()['access']) as access:
+    with np.load(osrm.dataset_paths(ACCESS_SPACING_KM)['access']) as access:
         CAR_ACCESS = access['M']
         ACCESS_KEYS = access['keys']
         STATION_ACCESS_ROWS = {

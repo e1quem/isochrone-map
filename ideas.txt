@@ -1,13 +1,14 @@
-1. Rendre le main efficace avec 60min de budget et un certain pas : il est actuellement trop lent
+1. Review le code avec ponytail-max
+2. Écrire la documentation
+3 package ?
 
-1.2. On est en train de calculer un access.npz secondaire : uniquement pour mainIndividual. Il suffit de remplacer le path 5km par le path 2.5km dans mainIndividual pour accéder à cette nez de 2.5km, qui permettra d'accélérer le calcul grossier en voiture. 
+4. 250m c'est bien trop long à charger... 
 
 Multi workers pour mapIndividual : 
 python3 scripts/mainIndividual.py --nom DijonTest --coord 47.329858,5.040441 --budget 60 --pas 1 --workers 6
 
 Lancer le site web : 
 python3 scripts/mainGeneral.py 5 --serve
-
 
 Server : 
 /opt/homebrew/bin/osrm-routed --algorithm mld --mmap --verbosity ERROR --keepalive-timeout 600 --port 5010 --max-table-size 10000 data/osrm/car/france-routes-261030.osrm
