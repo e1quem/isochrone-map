@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from general import osrm
+from individual.isochrone import cleanup_temporary_files, paths as individual_paths
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / 'scripts'
@@ -105,6 +106,7 @@ def main():
         'ISOCHRONE_PIPELINE': '1',
     }
     services = []
+    interrupted = False
     try:
         car_log = ROOT / 'data' / 'temp' / 'osrm-car.log'
         foot_log = ROOT / 'data' / 'temp' / 'osrm-foot.log'
@@ -134,6 +136,7 @@ def main():
             '--workers', str(args.workers),
         ], env)
     except KeyboardInterrupt:
+        interrupted = True
         return 130
     finally:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -141,6 +144,9 @@ def main():
             osrm.stop(
                 process, quiet=True,
                 log_path=log_path if args.clean_logs else None)
+        if interrupted:
+            cleanup_temporary_files(
+                individual_paths(args.nom, args.budget, args.pas), quiet=True)
     return 0
 
 

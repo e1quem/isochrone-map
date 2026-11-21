@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Car and walking isochrone using coarse-to-fine OSRM tables."""
 import argparse
+import base64
 from concurrent.futures import (
     ThreadPoolExecutor, as_completed)
 import csv
@@ -592,15 +593,84 @@ def merge_best(best, modes, local, local_modes):
             modes[key] = mode
 
 
+def raster_payload(best, modes, lat, lon):
+    if not best:
+        center_i = round(lat / GRID_LAT_STEP)
+        center_j = round(lon / GRID_LON_STEP)
+        times = np.full(1, 65535, dtype='<u2')
+        mode_values = np.full(1, 255, dtype=np.uint8)
+        return {
+            'width': 1, 'height': 1,
+            'lat_min': center_i * GRID_LAT_STEP,
+            'lon_min': center_j * GRID_LON_STEP,
+            'times': base64.b64encode(times.tobytes()).decode(),
+            'modes': base64.b64encode(mode_values.tobytes()).decode(),
+            'edges': [],
+            'bounds': [
+                [(center_i - 0.5) * GRID_LAT_STEP,
+                 (center_j - 0.5) * GRID_LON_STEP],
+                [(center_i + 0.5) * GRID_LAT_STEP,
+                 (center_j + 0.5) * GRID_LON_STEP],
+            ],
+        }
+
+    cells = set(best)
+    i_min = min(i for i, _j in cells)
+    i_max = max(i for i, _j in cells)
+    j_min = min(j for _i, j in cells)
+    j_max = max(j for _i, j in cells)
+    width, height = j_max - j_min + 1, i_max - i_min + 1
+    times = np.full(width * height, 65535, dtype='<u2')
+    mode_values = np.full(width * height, 255, dtype=np.uint8)
+    for (i, j), (total, _point_lat, _point_lon) in best.items():
+        index = (i_max - i) * width + j - j_min
+        times[index] = min(65534, max(0, round(total)))
+        mode_values[index] = modes.get((i, j), 255)
+
+    edges = []
+    for i, j in cells:
+        south = (i - 0.5) * GRID_LAT_STEP
+        north = (i + 0.5) * GRID_LAT_STEP
+        west = (j - 0.5) * GRID_LON_STEP
+        east = (j + 0.5) * GRID_LON_STEP
+        if (i + 1, j) not in cells:
+            edges.append([[round(north, 6), round(west, 6)],
+                          [round(north, 6), round(east, 6)]])
+        if (i - 1, j) not in cells:
+            edges.append([[round(south, 6), round(west, 6)],
+                          [round(south, 6), round(east, 6)]])
+        if (i, j + 1) not in cells:
+            edges.append([[round(south, 6), round(east, 6)],
+                          [round(north, 6), round(east, 6)]])
+        if (i, j - 1) not in cells:
+            edges.append([[round(south, 6), round(west, 6)],
+                          [round(north, 6), round(west, 6)]])
+    return {
+        'width': width, 'height': height,
+        'lat_min': i_min * GRID_LAT_STEP,
+        'lon_min': j_min * GRID_LON_STEP,
+        'times': base64.b64encode(times.tobytes()).decode(),
+        'modes': base64.b64encode(mode_values.tobytes()).decode(),
+        'edges': edges,
+        'bounds': [
+            [(i_min - 0.5) * GRID_LAT_STEP, (j_min - 0.5) * GRID_LON_STEP],
+            [(i_max + 0.5) * GRID_LAT_STEP, (j_max + 0.5) * GRID_LON_STEP],
+        ],
+    }
+
+
 def write_outputs(best, modes, output_paths, name, lat, lon):
+    parse_key = lambda key: (
+        tuple(map(int, key.split(','))) if isinstance(key, str) else key)
+    best = {parse_key(key): value for key, value in best.items()}
+    modes = {parse_key(key): value for key, value in modes.items()}
     os.makedirs(os.path.dirname(output_paths['html']), exist_ok=True)
     csv_tmp = f"{output_paths['csv']}.tmp"
     html_tmp = f"{output_paths['html']}.tmp"
     with open(csv_tmp, 'w', encoding='utf-8', newline='') as output_file:
         writer = csv.writer(output_file, lineterminator='\n')
         writer.writerow(['lat', 'lon', 'seconds_totales', 'mode'])
-        keys = sorted(
-            best, key=lambda key: tuple(map(int, key.split(','))))
+        keys = sorted(best)
         for key in keys:
             total, point_lat, point_lon = best[key]
             mode = modes.get(key, -1)
@@ -608,14 +678,20 @@ def write_outputs(best, modes, output_paths, name, lat, lon):
                 f'{point_lat:.6f}', f'{point_lon:.6f}', f'{total:.3f}',
                 MODE_LABELS[mode] if 0 <= mode < len(MODE_LABELS) else '',
             ])
-    points = json.dumps([{
-        'lat': value[1], 'lon': value[2], 'minutes': value[0] / 60,
-        'mode': modes.get(key, -1),
-    } for key, value in best.items()], separators=(',', ':')).replace('</', '<\\/')
+    raster = raster_payload(best, modes, lat, lon)
     with open(HTML_TEMPLATE, encoding='utf-8') as template_file:
         page = template_file.read()
     replacements = {
-        '__POINTS__': points,
+        '__RASTER_TIMES__': raster['times'],
+        '__RASTER_MODES__': raster['modes'],
+        '__RASTER_EDGES__': json.dumps(
+            raster['edges'], separators=(',', ':')).replace('</', '<\\/'),
+        '__RASTER_BOUNDS__': json.dumps(
+            raster['bounds'], separators=(',', ':')),
+        'GRID_LAT_MIN': repr(raster['lat_min']),
+        'GRID_LON_MIN': repr(raster['lon_min']),
+        'GRID_WIDTH': str(raster['width']),
+        'GRID_HEIGHT': str(raster['height']),
         '__MODE_COLORS__': json.dumps(MODE_COLORS),
         '__MODE_LABELS__': json.dumps(MODE_LABELS, ensure_ascii=False),
         '__ADMIN_DEPARTMENTS__': embedded_json(
@@ -640,23 +716,32 @@ def write_outputs(best, modes, output_paths, name, lat, lon):
     os.replace(html_tmp, output_paths['html'])
 
 
-def cleanup_temporary_files(output_paths):
+def cleanup_temporary_files(output_paths, quiet=False):
     """Remove only files created by this budget/origin run after the map exists."""
     temporary_paths = (
         output_paths['stations'], output_paths['stations_metadata'],
         output_paths['input'], output_paths['input_metadata'],
         output_paths['csv'], output_paths['checkpoint'],
         output_paths['checkpoint'] + '.tmp',
+        output_paths.get('journal'),
+        output_paths['stations'] + '.tmp',
+        output_paths['stations_metadata'] + '.tmp',
+        output_paths['input'] + '.tmp',
+        output_paths['input_metadata'] + '.tmp',
+        output_paths['csv'] + '.tmp',
+        output_paths['html'] + '.tmp',
     )
-    for path in temporary_paths:
+    for path in filter(None, temporary_paths):
         try:
             os.remove(path)
-            console.debug('TEMP_REMOVED', path)
+            if not quiet:
+                console.debug('TEMP_REMOVED', path)
         except FileNotFoundError:
             pass
     try:
         os.rmdir(TEMP_DIR)
-        console.debug('TEMP_DIRECTORY_REMOVED', TEMP_DIR)
+        if not quiet:
+            console.debug('TEMP_DIRECTORY_REMOVED', TEMP_DIR)
     except OSError:
         # Keep a nonempty temp directory; it may contain another run's files.
         pass
