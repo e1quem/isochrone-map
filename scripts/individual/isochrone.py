@@ -2,7 +2,7 @@
 """Car and walking isochrone using coarse-to-fine OSRM tables."""
 import argparse
 from concurrent.futures import (
-    ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED)
+    ThreadPoolExecutor, as_completed)
 import csv
 from html import escape
 import json
@@ -14,18 +14,18 @@ import numpy as np
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, SCRIPTS)
-from general import osrm
+from general import console, osrm
 from general.trainTransit import GTFS, budget_tag, read_csv
 from individual.stations import MAX_CAR_KMH
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TEMP_DIR = os.path.join(ROOT, 'data', 'temp')
-HTML_TEMPLATE = os.path.join(ROOT, 'web', 'generalMap.html')
+HTML_TEMPLATE = os.path.join(ROOT, 'web', 'individualMap.html')
 ADMIN_BOUNDARY_PATHS = {
-    'departments': os.path.join(ROOT, 'data', 'map', 'departements.geojson'),
-    'regions': os.path.join(ROOT, 'data', 'map', 'regions.geojson'),
+    'departments': os.path.join(ROOT, 'web', 'data', 'departements.geojson'),
+    'regions': os.path.join(ROOT, 'web', 'data', 'regions.geojson'),
     'regions_2015': os.path.join(
-        ROOT, 'data', 'map', 'regions-avant-redecoupage-2015.geojson'),
+        ROOT, 'web', 'data', 'regions-avant-redecoupage-2015.geojson'),
 }
 BUDGET_MINUTES = None
 GRID_SPACING_KM = None
@@ -64,10 +64,6 @@ STATION_ACCESS_ROWS = {}
 STOP_TO_STATION = {}
 
 
-def compact_number(value):
-    return f'{value:g}'
-
-
 def embedded_json(path):
     with open(path, encoding='utf-8') as source:
         return json.dumps(
@@ -75,12 +71,8 @@ def embedded_json(path):
             separators=(',', ':')).replace('</', '<\\/')
 
 
-def step_tag(step):
-    return f'{compact_number(step)}km'
-
-
 def paths(name, budget, step):
-    suffix = f'{budget_tag(budget)}_{step_tag(step)}'
+    suffix = f'{budget_tag(budget)}_{step:g}km'
     train_path = os.path.join(
         TEMP_DIR, f'resultat_voiture_transports_{name}_{budget_tag(budget)}_20270111-20270117.csv')
     station_path = os.path.join(
@@ -93,7 +85,6 @@ def paths(name, budget, step):
         'csv': os.path.join(TEMP_DIR, f'grille_resultat_{name}_{suffix}.csv'),
         'html': os.path.join(ROOT, 'scripts/output', f'MAP_{name}_{suffix}.html'),
         'checkpoint': os.path.join(TEMP_DIR, f'checkpoint_{name}_{suffix}.json'),
-        'journal': os.path.join(TEMP_DIR, f'journal_{name}_{suffix}.jsonl'),
     }
 
 
@@ -158,13 +149,6 @@ def validate_train_input(output_paths, name, lat, lon, budget):
         raise ValueError(f'L’origine du CSV trains ne correspond pas à celle demandée: {input_path}')
 
 
-def haversine_km(lat1, lon1, lat2, lon2):
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp, dl = p2 - p1, math.radians(lon2 - lon1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * 6371.0088 * math.asin(min(1.0, math.sqrt(a))) # 6371.0088 is the earth radius
-
-
 def remaining_seconds(source):
     return BUDGET_MINUTES * 60 - source['seconds']
 
@@ -207,6 +191,15 @@ def source_path_mask(source):
     if source.get('is_origin'):
         return 0
     return TRAIN_BIT | MODE_BITS.get(source.get('access_mode'), 0)
+
+
+def with_halo(keys):
+    return {
+        (i + di, j + dj)
+        for i, j in keys
+        for di in (-1, 0, 1)
+        for dj in (-1, 0, 1)
+    }
 
 
 def source_blocks(sources):
@@ -294,18 +287,11 @@ def origin_coarse_keys(source, errors):
     if not reached:
         return None
     # shortcut: retain a halo; the exact fine pass remains the boundary authority.
-    return {
-        (i + di, j + dj)
-        for i, j in reached
-        for di in (-1, 0, 1)
-        for dj in (-1, 0, 1)
-    }
+    return with_halo(reached)
 
 
 def access_coarse_keys(source):
-    stop_id = source.get('stop_id')
-    station_id = STOP_TO_STATION.get(stop_id, stop_id)
-    row = STATION_ACCESS_ROWS.get(station_id)
+    row = STATION_ACCESS_ROWS.get(source.get('stop_id'))
     if row is None:
         return None
     remaining_minutes = (
@@ -317,12 +303,7 @@ def access_coarse_keys(source):
         for index in np.flatnonzero(CAR_ACCESS[row] <= remaining_minutes)
     }
     # Keep one cell of margin so the fine OSRM pass decides boundary points.
-    return {
-        (i + di, j + dj)
-        for i, j in reached
-        for di in (-1, 0, 1)
-        for dj in (-1, 0, 1)
-    }
+    return with_halo(reached)
 
 
 def relevant_source_indices(sources, destinations, speed_kmh, snap_limit_m):
@@ -401,11 +382,7 @@ def run_query(task, block_number, snap_limit_m):
         return task, None, None, packet, errors
     totals = task['base'][:, None] + np.array(
         matrix['durations'], dtype=float)
-    snaps = np.array([
-        np.inf if point.get('distance') is None
-        else float(point['distance'])
-        for point in matrix['destinations']
-    ])
+    snaps = osrm.waypoint_snaps(matrix['destinations'])
     totals[:, snaps > snap_limit_m] = np.inf
     totals[np.isnan(totals)] = np.inf
     source_masks = np.asarray([
@@ -431,11 +408,11 @@ def query_results(tasks, block_number, snap_limit_m, workers):
             yield run_query(task, block_number, snap_limit_m)
         return
 
-    def run(task):
-        return run_query(task, block_number, snap_limit_m)
-
     with ThreadPoolExecutor(max_workers=workers) as executor:
-        futures = [executor.submit(run, task) for task in tasks]
+        futures = [
+            executor.submit(run_query, task, block_number, snap_limit_m)
+            for task in tasks
+        ]
         for future in as_completed(futures):
             yield future.result()
 
@@ -501,16 +478,19 @@ def process_block(block_number, sources, workers=1):
         tasks.extend(query_tasks(
             mode, active, fine, snap_limit_m, url, MODE_SPEED_KMH[mode]))
 
+    query_progress = console.progress(
+        total=len(tasks), desc=f'OSRM ')
     for task, totals, masks, packet, errors in query_results(
             tasks, block_number, snap_limit_m, workers):
         state = mode_states[task['mode']]
-        print(f'BLOC_REQUETE bloc={block_number} '
-              f'etape={packet["stage"]} paquet={packet["number"]} '
-              f'sources={packet["sources"]} '
-              f'destinations={packet["destinations"]} '
-              f'secondes={packet["seconds"]:.3f} ok={packet["ok"]}',
-              flush=True)
+        console.debug(
+            f'BLOC_REQUETE bloc={block_number} '
+            f'etape={packet["stage"]} paquet={packet["number"]} '
+            f'sources={packet["sources"]} '
+            f'destinations={packet["destinations"]} '
+            f'secondes={packet["seconds"]:.3f} ok={packet["ok"]}')
         state['packets'].append(packet)
+        query_progress.update(1)
         state['errors'].extend(errors)
         state['complete'] &= packet['ok']
         if totals is not None:
@@ -526,13 +506,15 @@ def process_block(block_number, sources, workers=1):
             )
             state['best'][indices[better]] = totals[better]
             state['masks'][indices[better]] = masks[better]
+    query_progress.close()
 
     for state in mode_states.values():
         result['packets'].extend(state['packets'])
         result['errors'].extend(state['errors'])
         result['complete'] &= state['complete']
         for d in np.flatnonzero(state['best'] <= BUDGET_MINUTES * 60):
-            key, point_lat, point_lon = state['fine'][d]
+            grid_key, point_lat, point_lon = state['fine'][d]
+            key = f'{grid_key[0]},{grid_key[1]}'
             total = float(state['best'][d])
             mode = MODE_CODES.get(int(state['masks'][d]))
             if mode is None:
@@ -555,19 +537,19 @@ def process_block(block_number, sources, workers=1):
     return result
 
 
-def estimate(sources, blocks):
+def estimate(blocks):
     started = time.perf_counter()
-    print('MODE estimation (aucune requête OSRM)')
-    print('SOURCES_R_POSITIF', sum(map(len, blocks)))
+    console.debug('MODE estimation (aucune requête OSRM)')
+    console.debug('SOURCES_R_POSITIF', sum(map(len, blocks)))
     total_union_points = 0
     for number, block in enumerate(blocks, 1):
         count = len(build_destinations(
             block, COARSE_LAT_STEP, COARSE_LON_STEP))
         total_union_points += count
-        print(f'BLOC {number}/{len(blocks)} sources={len(block)} '
-              f'destinations_grossieres={count}')
-    print('SOMME_DESTINATIONS_PAR_BLOC', total_union_points)
-    print('SECONDS', f'{time.perf_counter() - started:.3f}')
+        console.debug(f'BLOC {number}/{len(blocks)} sources={len(block)} '
+                      f'destinations_grossieres={count}')
+    console.debug('SOMME_DESTINATIONS_PAR_BLOC', total_union_points)
+    console.debug('SECONDS', f'{time.perf_counter() - started:.3f}')
 
 
 def load_checkpoint(path, signature):
@@ -617,8 +599,11 @@ def write_outputs(best, modes, output_paths, name, lat, lon):
     with open(csv_tmp, 'w', encoding='utf-8', newline='') as output_file:
         writer = csv.writer(output_file, lineterminator='\n')
         writer.writerow(['lat', 'lon', 'seconds_totales', 'mode'])
-        for _key, (total, point_lat, point_lon) in sorted(best.items()):
-            mode = modes.get(_key, -1)
+        keys = sorted(
+            best, key=lambda key: tuple(map(int, key.split(','))))
+        for key in keys:
+            total, point_lat, point_lon = best[key]
+            mode = modes.get(key, -1)
             writer.writerow([
                 f'{point_lat:.6f}', f'{point_lon:.6f}', f'{total:.3f}',
                 MODE_LABELS[mode] if 0 <= mode < len(MODE_LABELS) else '',
@@ -642,7 +627,7 @@ def write_outputs(best, modes, output_paths, name, lat, lon):
         'GRID_LAT_STEP': repr(GRID_LAT_STEP),
         'GRID_LON_STEP': repr(GRID_LON_STEP),
         'BUDGET_MINUTES': str(BUDGET_MINUTES),
-        'GRID_SPACING_KM': compact_number(GRID_SPACING_KM),
+        'GRID_SPACING_KM': f'{GRID_SPACING_KM:g}',
         'ORIGIN_NAME': escape(name),
         'ORIGIN_LAT': repr(lat),
         'ORIGIN_LON': repr(lon),
@@ -661,23 +646,23 @@ def cleanup_temporary_files(output_paths):
         output_paths['stations'], output_paths['stations_metadata'],
         output_paths['input'], output_paths['input_metadata'],
         output_paths['csv'], output_paths['checkpoint'],
-        output_paths['checkpoint'] + '.tmp', output_paths['journal'],
+        output_paths['checkpoint'] + '.tmp',
     )
     for path in temporary_paths:
         try:
             os.remove(path)
-            print('TEMP_REMOVED', path)
+            console.debug('TEMP_REMOVED', path)
         except FileNotFoundError:
             pass
     try:
         os.rmdir(TEMP_DIR)
-        print('TEMP_DIRECTORY_REMOVED', TEMP_DIR)
+        console.debug('TEMP_DIRECTORY_REMOVED', TEMP_DIR)
     except OSError:
         # Keep a nonempty temp directory; it may contain another run's files.
         pass
 
 
-def run_full(sources, blocks, args, output_paths):
+def run_full(blocks, args, output_paths):
     block_sources = {str(i): [source_key(source) for source in block]
                      for i, block in enumerate(blocks, 1)}
     signature = {
@@ -692,86 +677,69 @@ def run_full(sources, blocks, args, output_paths):
     pending = [i for i in range(1, len(blocks) + 1)
                if state['statuses'].get(str(i)) != 'complete']
     errors = list(state['errors'])
-    futures = {}
-    next_index = 0
     started = time.perf_counter()
     query_workers = args.workers if len(blocks) == 1 else 1
 
     with ThreadPoolExecutor(max_workers=args.workers) as executor:
-        for _ in range(min(args.workers, len(pending))):
-            block_number = pending[next_index]
-            next_index += 1
-            futures[executor.submit(process_block, block_number,
-                                    blocks[block_number - 1],
-                                    query_workers)] = block_number
-        while futures:
-            done, _ = wait(tuple(futures), return_when=FIRST_COMPLETED)
-            for future in sorted(done, key=lambda item: futures[item]):
-                block_number = futures.pop(future)
-                try:
-                    result = future.result()
-                except Exception as exc:
-                    result = {
-                        'number': block_number, 'source_count': len(blocks[block_number - 1]),
-                        'destinations': 0, 'coarse_destinations': 0,
-                        'valid_source_count': 0, 'packets': [],
-                        'errors': [f'bloc={block_number}: {type(exc).__name__}: {exc}'],
-                        'best': {}, 'modes': {}, 'complete': False,
-                        'table_seconds': 0.0,
-                    }
-                key = str(block_number)
-                merge_best(
-                    state['best'], state['modes'],
-                    {f'{i},{j}': value
-                     for (i, j), value in result['best'].items()},
-                    {f'{i},{j}': value
-                     for (i, j), value in result['modes'].items()},
-                )
-                state['statuses'][key] = 'complete' if result['complete'] else 'incomplete'
-                errors.extend(result['errors'])
-                state['errors'] = errors
-                if result['errors']:
-                    with open(output_paths['journal'], 'a', encoding='utf-8') as journal:
-                        journal.write(json.dumps({
-                            'block': block_number,
-                            'status': state['statuses'][key],
-                        }, ensure_ascii=False) + '\n')
-                        for message in result['errors']:
-                            journal.write(json.dumps({'block': block_number, 'message': message},
-                                                     ensure_ascii=False) + '\n')
-                print(f'BLOC {block_number}/{len(blocks)} sources={result["source_count"]} '
-                      f'sources_sur_route={result["valid_source_count"]} '
-                      f'destinations_grossieres={result["coarse_destinations"]} '
-                      f'destinations_fines={result["destinations"]} '
-                      f'duree_table_totale={result["table_seconds"]:.3f}s '
-                      f'status={state["statuses"][key]}', flush=True)
-                for message in result['errors']:
-                    print('ERREUR', message, flush=True)
-                save_checkpoint(output_paths['checkpoint'], state)
+        futures = {
+            executor.submit(
+                process_block, block_number, blocks[block_number - 1],
+                query_workers,
+            ): block_number
+            for block_number in pending
+        }
+        for future in as_completed(futures):
+            block_number = futures[future]
+            try:
+                result = future.result()
+            except Exception as exc:
+                result = {
+                    'number': block_number,
+                    'source_count': len(blocks[block_number - 1]),
+                    'destinations': 0, 'coarse_destinations': 0,
+                    'valid_source_count': 0, 'packets': [],
+                    'errors': [
+                        f'bloc={block_number}: {type(exc).__name__}: {exc}'
+                    ],
+                    'best': {}, 'modes': {}, 'complete': False,
+                    'table_seconds': 0.0,
+                }
+            key = str(block_number)
+            merge_best(
+                state['best'], state['modes'],
+                result['best'], result['modes'],
+            )
+            state['statuses'][key] = (
+                'complete' if result['complete'] else 'incomplete')
+            errors.extend(result['errors'])
+            state['errors'] = errors
+            console.debug(
+                f'BLOC {block_number}/{len(blocks)} '
+                f'sources={result["source_count"]} '
+                f'sources_sur_route={result["valid_source_count"]} '
+                f'destinations_grossieres={result["coarse_destinations"]} '
+                f'destinations_fines={result["destinations"]} '
+                f'duree_table_totale={result["table_seconds"]:.3f}s '
+                f'status={state["statuses"][key]}')
+            for message in result['errors']:
+                print('ERREUR', message, flush=True)
+            save_checkpoint(output_paths['checkpoint'], state)
 
-            for _ in range(len(done)):
-                if next_index < len(pending):
-                    block_number = pending[next_index]
-                    next_index += 1
-                    futures[executor.submit(process_block, block_number,
-                                            blocks[block_number - 1],
-                                            query_workers)] = block_number
-
-    best = {tuple(map(int, key.split(','))): tuple(value)
-            for key, value in state['best'].items()}
-    modes = {tuple(map(int, key.split(','))): int(value)
-             for key, value in state['modes'].items()}
-    write_outputs(best, modes, output_paths, args.nom, args.lat, args.lon)
+    write_outputs(
+        state['best'], state['modes'],
+        output_paths, args.nom, args.lat, args.lon)
     if all(status == 'complete' for status in state['statuses'].values()):
         cleanup_temporary_files(output_paths)
-    print('BLOCKS_TOTAL', len(blocks), 'BLOCKS_RETRAITES', len(pending))
-    print('BLOCKS_INCOMPLETS', sum(status == 'incomplete'
-                                   for status in state['statuses'].values()))
-    print('ERROR_COUNT', len(errors))
-    print('KEPT_POINTS', len(best))
-    print('SECONDS', f'{time.perf_counter() - started:.3f}')
+    console.debug('BLOCKS_TOTAL', len(blocks), 'BLOCKS_RETRAITES', len(pending))
+    console.debug('BLOCKS_INCOMPLETS', sum(
+        status == 'incomplete' for status in state['statuses'].values()))
+    console.debug('ERROR_COUNT', len(errors))
+    console.debug('KEPT_POINTS', len(state['best']))
+    console.debug('SECONDS', f'{time.perf_counter() - started:.3f}')
     print('OUTPUT_HTML', output_paths['html'])
-    print('TEMP_INTERMEDIATES_CLEANED', all(s == 'complete' for s in state['statuses'].values()))
+    console.debug(
+        'TEMP_INTERMEDIATES_CLEANED',
+        all(s == 'complete' for s in state['statuses'].values()))
 
 
 def main():
@@ -782,7 +750,7 @@ def main():
     parser.add_argument('--mode', choices=('estimation', 'full'), default='estimation')
     parser.add_argument('--workers', type=int, default=1)
     parser.add_argument('--budget', type=int, required=True, metavar='MINUTES', help='budget total en minutes')
-    parser.add_argument('--pas', type=float, required=True, metavar='KM', help='pas de la grille en km (défaut : 10)')
+    parser.add_argument('--pas', type=float, required=True, metavar='KM', help='pas de la grille en km')
     args = parser.parse_args()
     if args.workers < 1:
         parser.error('--workers doit être supérieur ou égal à 1')
@@ -803,13 +771,6 @@ def main():
     COARSE_LAT_STEP = COARSE_SPACING_KM / 111.195
     COARSE_LON_STEP = COARSE_SPACING_KM / (
         111.195 * math.cos(math.radians(args.lat)))
-    with np.load(osrm.dataset_paths(ACCESS_SPACING_KM)['access']) as access:
-        CAR_ACCESS = access['M']
-        ACCESS_KEYS = access['keys']
-        STATION_ACCESS_ROWS = {
-            str(station_id): row
-            for row, station_id in enumerate(access['station_ids'])
-        }
     STOP_TO_STATION = {
         row['stop_id']: row.get('parent_station') or row['stop_id']
         for row in read_csv(GTFS / 'stops.txt')
@@ -821,10 +782,18 @@ def main():
     sources = read_sources(output_paths['input'], args.nom, args.lat, args.lon)
     blocks = source_blocks(sources)
     if args.mode == 'estimation':
-        estimate(sources, blocks)
+        estimate(blocks)
     else:
-        run_full(sources, blocks, args, output_paths)
+        with np.load(osrm.dataset_paths(ACCESS_SPACING_KM)['access']) as access:
+            CAR_ACCESS = access['M']
+            ACCESS_KEYS = access['keys']
+            STATION_ACCESS_ROWS = {
+                str(station_id): row
+                for row, station_id in enumerate(access['station_ids'])
+            }
+        run_full(blocks, args, output_paths)
 
 
 if __name__ == '__main__':
+    console.install_silent_exit()
     main()

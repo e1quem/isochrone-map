@@ -7,6 +7,7 @@ import heapq
 import json
 import math
 import os
+import sys
 import time
 import unicodedata
 from collections import defaultdict
@@ -15,9 +16,14 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent.parent
+SCRIPTS = ROOT / 'scripts'
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+from general import console
+
 TEMP_DIR = ROOT / 'data' / 'temp'
 GTFS = ROOT / 'data' / 'Export_OpenData_SNCF_GTFS_NewTripId'
-DEFAULT_TRANSIT = ROOT / 'data' / 'datasets' / 'france-5km' / 'transit.npz'
+DEFAULT_TRANSIT = ROOT / 'data' / 'france-5km' / 'transit.npz'
 
 SERVICE_DATES = tuple(
     datetime.date(2027, 1, 11) + datetime.timedelta(days=i) for i in range(7))
@@ -437,7 +443,7 @@ def command_sweep(args):
             old = best.get(stop_id)
             if old is None or elapsed < old[0]:
                 best[stop_id] = (elapsed, route_type, access_mode, weekday)
-        print(
+        console.debug(
             f'JOUR {service_date.isoformat()} {weekday}: '
             f'services={len(trips)}, arrets_atteints={len(day_best)}, '
             f'secondes={time.perf_counter() - day_started:.3f}',
@@ -475,8 +481,12 @@ def command_sweep(args):
     }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     os.replace(output_tmp, output_path)
     os.replace(metadata_tmp, output_meta_path)
-    print('OUTPUT', output_path)
-    print('TIME', f'{time.perf_counter() - started:.3f}')
+    console.debug('OUTPUT', output_path)
+    console.debug('TIME', f'{time.perf_counter() - started:.3f}')
+    if not console.DEBUG and not os.environ.get('ISOCHRONE_PIPELINE'):
+        print(
+            f'Jours : {len(days)} analysés ({time.perf_counter() - started:.1f}s)',
+            flush=True)
 
 
 def command_matrix(args):
@@ -619,4 +629,5 @@ def main():
 
 
 if __name__ == '__main__':
+    console.install_silent_exit()
     main()

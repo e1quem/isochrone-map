@@ -2,7 +2,7 @@
 data/cache/matrice_inv_5km.npz
 data/cache/full_5km.npy
 data/cache/direct_5km.npy
-data/datasets/
+data/france-*/
 data/osm/france-routes-261030.osm.pbf
 data/osm/france-261030.osm.pbf
 data/osrm/car/france-routes-261030.osrm.partition
@@ -61,4 +61,4 @@ data/osrm/bicycle/france.osrm.partition
 __pycache__/
 *.pyc
 .addok-venv/
-data/addok/
+data/addok.db

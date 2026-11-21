@@ -20,8 +20,12 @@ RETRY_WAITS = (2, 5, 10)
 _CONNECTIONS = threading.local()
 
 
+def _verbose():
+    return os.environ.get('ISOCHRONE_DEBUG', '1') != '0'
+
+
 def dataset_paths(step=5):
-    dataset = ROOT / 'data' / 'datasets' / f'france-{step:g}km'
+    dataset = ROOT / 'data' / f'france-{step:g}km'
     return {
         'dataset': dataset,
         'access': dataset / 'access.npz',
@@ -75,7 +79,8 @@ def profile_base(profile):
 
 def start(url, base, log_path, timeout=180):
     if ready(url):
-        print('OSRM réutilisé', url, flush=True)
+        if _verbose():
+            print('OSRM réutilisé', url, flush=True)
         return None
     parsed = urlparse(url)
     if parsed.hostname not in ('127.0.0.1', 'localhost'):
@@ -97,31 +102,52 @@ def start(url, base, log_path, timeout=180):
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open('a', encoding='utf-8') as log:
         process = subprocess.Popen(
-            command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
-    print('OSRM démarré pid', process.pid, 'log', log_path, flush=True)
+            command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=True)
+    if _verbose():
+        print('OSRM démarré pid', process.pid, 'log', log_path, flush=True)
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            detail = log_path.read_text(encoding='utf-8')[-2000:]
-            raise RuntimeError(
-                f'OSRM s’est arrêté avec {process.returncode}:\n{detail}')
-        if ready(url):
-            return process
-        time.sleep(1)
+    try:
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                detail = log_path.read_text(encoding='utf-8')[-2000:]
+                raise RuntimeError(
+                    f'OSRM s’est arrêté avec {process.returncode}:\n{detail}')
+            if ready(url):
+                return process
+            time.sleep(1)
+    except KeyboardInterrupt:
+        stop(process, quiet=True)
+        raise
     process.terminate()
     raise TimeoutError(f'OSRM ne répond pas après {timeout}s; voir {log_path}')
 
 
-def stop(process):
-    if process is None or process.poll() is not None:
-        return
-    print('Arrêt OSRM', process.pid, flush=True)
-    process.terminate()
+def remove_log(log_path):
     try:
-        process.wait(timeout=15)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
+        Path(log_path).unlink()
+    except FileNotFoundError:
+        pass
+
+
+def stop(process, quiet=False, log_path=None):
+    try:
+        if process is None or process.poll() is not None:
+            return
+        if _verbose() and not quiet:
+            print('Arrêt OSRM', process.pid, flush=True)
+        process.terminate()
+        try:
+            process.wait(timeout=15)
+        except KeyboardInterrupt:
+            process.kill()
+            process.wait()
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    finally:
+        if log_path is not None:
+            remove_log(log_path)
 
 
 def _request_json_once(url, timeout):

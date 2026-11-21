@@ -1,9 +1,7 @@
 <!DOCTYPE html>
 <html lang="fr">
 
-
 <head>
-
 <meta charset="utf-8">
 <title>Carte isochrone</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -18,7 +16,6 @@
   input:focus { outline: none; }
   .leaflet-container:focus, .leaflet-container *:focus { outline: none !important; }
 </style>
-
 </head>
 
 
@@ -61,13 +58,13 @@
 
 <div style="margin-bottom: 10px;">
   <label for="base" style="margin-left: 10px;">Base :</label>
-  <input id="base" type="checkbox" checked style="vertical-align: middle;">
+  <input id="base" name="palette" type="radio" checked style="vertical-align: middle;">
   <label for="saturation" style="margin-left: 15px;">Saturé :</label>
-  <input id="saturation" type="checkbox" style="vertical-align: middle;">
+  <input id="saturation" name="palette" type="radio" style="vertical-align: middle;">
   <label for="viridis" style="margin-left: 15px;">Viridis :</label>
-  <input id="viridis" type="checkbox" style="vertical-align: middle;">
+  <input id="viridis" name="palette" type="radio" style="vertical-align: middle;">
   <label for="turbo" style="margin-left: 15px;">Turbo :</label>
-  <input id="turbo" type="checkbox" style="vertical-align: middle;">
+  <input id="turbo" name="palette" type="radio" style="vertical-align: middle;">
 </div>
 
 <div id="status"></div>
@@ -95,16 +92,29 @@ const averageLayer = L.layerGroup();
 const avgMap = new Map();
 const modeLayer = L.layerGroup();
 const routeLayer = L.layerGroup().addTo(map);
-const deptLayer = L.layerGroup();
-const regLayer = L.layerGroup();
-const reg2015Layer = L.layerGroup();
+const ADMIN_LAYERS = {
+  dept: {url: './data/departements.geojson', layer: L.layerGroup()},
+  reg: {url: './data/regions.geojson', layer: L.layerGroup()},
+  reg2015: {url: './data/regions-avant-redecoupage-2015.geojson', layer: L.layerGroup()},
+};
+const adminLoaded = new Set();
 const status = document.getElementById('status');
 const info = document.getElementById('info');
 
-let deptLoaded = false;
+const BINS = [
+  [10, '#3a1a78'], [20, '#3a1a78'], [30, '#2b2088'],
+  [40, '#2b2088'], [50, '#1c2a96'], [60, '#1c2a96'],
+  [70, '#1b3ca3'], [80, '#1a4fb0'], [90, '#1a5fbc'], [100, '#1a6dc2'],
+  [110, '#167bc6'], [120, '#1388c9'], [130, '#0f96cc'], [140, '#17a0cd'],
+  [155, '#1fa9cd'], [170, '#27b3ce'], [185, '#2fbccf'], [200, '#3fc2cb'],
+  [215, '#4fc9c7'], [230, '#5fcfc3'], [245, '#6fd6bf'], [260, '#83dcb9'],
+  [275, '#97e2b3'], [290, '#abe7ae'], [305, '#bfeda8'], [320, '#caf0a7'],
+  [340, '#d6f4a6'], [360, '#e1f7a6'], [380, '#ecfba5'], [400, '#f1fcaf'],
+  [420, '#f5fdb9'], [440, '#fafec2'], [460, '#ffffcc'], [485, '#ffffd4'],
+  [505, '#ffffdd'], [515, '#ffffe5'], [525, '#ffffee']
+];
+
 let averageData = null;
-let regLoaded = false;
-let reg2015Loaded = false;
 let marker = null, destMarker = null;
 let rowData = null, rowModes = null, cols = 0, dataOffset = 0;
 let modesDataOffset = null;
@@ -118,14 +128,7 @@ map.getPane('adminPane').style.zIndex = 410;
 
 
 function esc(s) { return String(s).replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c])); }
-function shortAddr(r) {
-  if (!r.address) return r.display_name;
-  const a = r.address || {};
-  const city = a.city || a.town || a.village || a.municipality || '';
-  const street = [a.house_number, a.road].filter(Boolean).join(' ');
-  const parts = [street, city, a.state, a.postcode, a.country].filter(Boolean);
-  return parts.length >= 3 ? parts.join(', ') : r.display_name;
-}
+
 function fmt(m) {
   const totalSec = Math.round(m * 60);
   const h = Math.floor(totalSec / 3600);
@@ -133,89 +136,45 @@ function fmt(m) {
   return h + 'h ' + String(min).padStart(2, '0') + 'min';
 }
 
-async function toggleDept(checked) {
-  if (!checked) {
-    map.removeLayer(deptLayer);
-    return;
-  }
-  if (!deptLoaded) {
-    try {
-      const r = await fetch('../data/map/departements.geojson');
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const gj = await r.json();
-      L.geoJSON(gj, {
-        pane: 'adminPane',
-        style: {color: '#000000', weight: 0.5, opacity: 0.30, fill: false},
-        interactive: false
-      }).addTo(deptLayer);
-      deptLoaded = true;
-    } catch (e) {
-      console.error('Erreur chargement départements :', e);
-      document.getElementById('dept').checked = false;
-      return;
-    }
-  }
-  deptLayer.addTo(map);
+const listen = (id, event, handler) => document.getElementById(id).addEventListener(event, handler);
+
+function addCell(group, i, j, color, fillOpacity) {
+  const bounds = [[(i - 0.5) * LS, (j - 0.5) * LO], [(i + 0.5) * LS, (j + 0.5) * LO]];
+  L.rectangle(bounds, {renderer: canvas, stroke: map.getZoom() < 6, weight: 1,
+    color, opacity: 0.6, fillColor: color, fillOpacity, interactive: false}).addTo(group);
 }
 
-async function toggleReg(checked) {
+function paintCells(group, cells, styleFor) {
+  group.clearLayers();
+  for (const cell of cells) {
+    const style = styleFor(cell);
+    if (style) addCell(group, style.i, style.j, style.color, style.opacity);
+  }
+}
+
+async function toggleAdmin(id, checked) {
+  const item = ADMIN_LAYERS[id];
   if (!checked) {
-    map.removeLayer(regLayer);
+    map.removeLayer(item.layer);
     return;
   }
-
-  if (!regLoaded) {
+  if (!adminLoaded.has(id)) {
     try {
-      const r = await fetch('../data/map/regions.geojson');
+      const r = await fetch(item.url);
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      const gj = await r.json();
-      L.geoJSON(gj, {
+      L.geoJSON(await r.json(), {
         pane: 'adminPane',
         style: {color: '#000000', weight: 0.5, opacity: 0.3, fill: false},
         interactive: false
-      }).addTo(regLayer);
-
-      regLoaded = true;
-
+      }).addTo(item.layer);
+      adminLoaded.add(id);
     } catch (e) {
-      console.error('Erreur chargement régions :', e);
-      document.getElementById('reg').checked = false;
+      console.error('Erreur chargement couche administrative :', e);
+      document.getElementById(id).checked = false;
       return;
     }
   }
-
-  regLayer.addTo(map);
-}
-
-async function toggleReg2015(checked) {
-  if (!checked) {
-    map.removeLayer(reg2015Layer);
-    return;
-  }
-
-  if (!reg2015Loaded) {
-    try {
-      const r = await fetch('../data/map/regions-avant-redecoupage-2015.geojson');
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-
-      const gj = await r.json();
-
-      L.geoJSON(gj, {
-        pane: 'adminPane',
-        style: {color: '#000000', weight: 0.5, opacity: 0.3, fill: false},
-        interactive: false
-      }).addTo(reg2015Layer);
-
-      reg2015Loaded = true;
-
-    } catch (e) {
-      console.error('Erreur chargement anciennes régions :', e);
-      document.getElementById('reg2015').checked = false;
-      return;
-    }
-  }
-
-  reg2015Layer.addTo(map);
+  item.layer.addTo(map);
 }
 
 function npyInfo(buffer) {
@@ -287,33 +246,6 @@ async function draw(lat, lon) {
   showDest();
 }
 
-//const BINS = [
-//  [15,  '#051c66'], [30,  '#092775'], [45,  '#0d3284'], [60,  '#113e92'],
-//  [75,  '#1649a1'], [90,  '#1a54b0'], [105, '#1e5fbf'], [120, '#1a6dc2'],
-//  [135, '#167bc6'], [150, '#1388c9'], [165, '#0f96cc'], [180, '#17a0cd'],
-//  [195, '#1fa9cd'], [210, '#27b3ce'], [225, '#2fbccf'], [240, '#3fc2cb'],
-//  [255, '#4fc9c7'], [270, '#5fcfc3'], [285, '#6fd6bf'], [300, '#83dcb9'],
-//  [315, '#97e2b3'], [330, '#abe7ae'], [345, '#bfeda8'], [360, '#caf0a7'],
-//  [375, '#d6f4a6'], [390, '#e1f7a6'], [405, '#ecfba5'], [420, '#f1fcaf'],
-//  [435, '#f5fdb9'], [450, '#fafec2'], [465, '#ffffcc'], [480, '#ffffd4'],
-//  [495, '#ffffdd'], [510, '#ffffe5'], [525, '#ffffee']
-//];
-
-const BINS = [
-  [10, '#3a1a78'], [20, '#3a1a78'], [30, '#2b2088'],
-  [40, '#2b2088'], [50, '#1c2a96'], [60, '#1c2a96'],
-  [70, '#1b3ca3'], [80, '#1a4fb0'], [90, '#1a5fbc'], [100, '#1a6dc2'],
-  [110, '#167bc6'], [120, '#1388c9'], [130, '#0f96cc'], [140, '#17a0cd'],
-  [155, '#1fa9cd'], [170, '#27b3ce'], [185, '#2fbccf'], [200, '#3fc2cb'],
-  [215, '#4fc9c7'], [230, '#5fcfc3'], [245, '#6fd6bf'], [260, '#83dcb9'],
-  [275, '#97e2b3'], [290, '#abe7ae'], [305, '#bfeda8'], [320, '#caf0a7'],
-  [340, '#d6f4a6'], [360, '#e1f7a6'], [380, '#ecfba5'], [400, '#f1fcaf'],
-  [420, '#f5fdb9'], [440, '#fafec2'], [460, '#ffffcc'], [485, '#ffffd4'],
-  [505, '#ffffdd'], [515, '#ffffe5'], [525, '#ffffee']
-];
-
-
-
 function colorFor(v) {
   if (document.getElementById('viridis').checked) return d3.interpolateViridis(1 - Math.min(v / 400, 1)); // viridis
   if (document.getElementById('turbo').checked) return d3.interpolateTurbo(Math.min(v / 400, 1)); // turbo
@@ -323,17 +255,15 @@ function colorFor(v) {
 
 function paintModes() {
   layer.clearLayers();
-  modeLayer.clearLayers();
   map.removeLayer(layer);
   if (!rowModes) return;
-  for (const [key, c] of dMap) {
+  paintCells(modeLayer, dMap, ([key, c]) => {
     const mode = rowModes[c];
-    if (mode !== 0 && mode !== 1 && mode !== 2) continue;
+    if (mode !== 0 && mode !== 1 && mode !== 2) return null;
     const [i, j] = key.split(',').map(Number);
     const color = mode === 0 ? '#2b8cbe' : mode === 1 ? '#a6bddb' : '#69a5cd';
-    L.rectangle([[(i - 0.5) * LS, (j - 0.5) * LO], [(i + 0.5) * LS, (j + 0.5) * LO]],
-      {renderer: canvas, stroke: map.getZoom() < 6, weight: 1, color, opacity: 0.6, fillColor: color, fillOpacity: 0.65, interactive: false}).addTo(modeLayer);
-  }
+    return {i, j, color, opacity: 0.65};
+  });
   modeLayer.addTo(map);
 }
 
@@ -349,22 +279,15 @@ function paint() {
   }
   const raw = document.getElementById('maxd').value.trim();
   const limit = raw === '' ? Infinity : +raw;
-  layer.clearLayers();
-  for (const [key, c] of dMap) {
+  paintCells(layer, dMap, ([key, c]) => {
     const v = rowData[c];
     const [i, j] = key.split(',').map(Number);
-    //const t = Math.pow(Math.min(v / 750, 1), 0.72);
-    //const hue = (140 - 400 * t + 720) % 360;
-    //const light = Math.max(19 + 31 * Math.min(t * 2.9, 1), 40 + 6 * Math.min(v / 60, 1));
-
-   //const col = colorFor(v); // test
-
     let col, op = 0.65;
     if (v === 65535) {
       col = '#777';
       op = 0.6;
     } else if (v > limit) {
-      continue;
+      return null;
     } else if (document.getElementById('saturation').checked) {
       const t = Math.pow(Math.min(v / 750, 1), 0.72);
       const hue = (140 - 400 * t + 720) % 360;
@@ -372,14 +295,8 @@ function paint() {
       col = 'hsl(' + hue + ',100%,' + light + '%)';
       op = 0.6;
     } else col = colorFor(v);
-
-    L.rectangle([[(i - 0.5) * LS, (j - 0.5) * LO], [(i + 0.5) * LS, (j + 0.5) * LO]],
-      //{renderer: canvas, stroke: map.getZoom() < 6, weight: 1, color: 'hsl(' + hue + ',100%,' + light + '%)', opacity: 0.6, fillColor: 'hsl(' + hue + ',100%,' + light + '%)', fillOpacity: 0.6, interactive: false}).addTo(layer);
-
-      //{renderer: canvas, stroke: map.getZoom() < 6, weight: 1, color: col, opacity: 0.6, fillColor: col, fillOpacity: 0.65, interactive: false}).addTo(layer);
-
-            {renderer: canvas, stroke: map.getZoom() < 6, weight: 1, color: col, opacity: 0.6, fillColor: col, fillOpacity: op, interactive: false}).addTo(layer);
-  }
+    return {i, j, color: col, opacity: op};
+  });
 }
 
 async function toggleAverage(checked) {
@@ -394,12 +311,11 @@ async function toggleAverage(checked) {
   map.removeLayer(layer);
 
   try {
-    averageData ||= await (await fetch('../data/map/average.json')).json();
+    averageData ||= await (await fetch('./data/average.json')).json();
     if (!document.getElementById('avg').checked) return;
-    averageLayer.clearLayers();
     avgMap.clear();
     const {cells, low, high} = averageData;
-    for (const [i, j, v] of cells) {
+    paintCells(averageLayer, cells, ([i, j, v]) => {
       let color, op = 0.65;
       if (v < 0) { color = '#777'; op = 0.6; }
       else if (document.getElementById('saturation').checked) {
@@ -410,10 +326,9 @@ async function toggleAverage(checked) {
       } else if (document.getElementById('viridis').checked || document.getElementById('turbo').checked) {
         color = colorFor(400 * Math.min(1, Math.max(0, (v - 180) / (515 - 180))));
       } else color = colorFor(Math.min(524, Math.max(15, 15 + (v - 180) / (515 - 180) * (525 - 15))));
-      const rectangle = L.rectangle([[(i - 0.5) * LS, (j - 0.5) * LO], [(i + 0.5) * LS, (j + 0.5) * LO]],
-        {renderer: canvas, stroke: map.getZoom() < 6, weight: 1, color, opacity: 0.6, fillColor: color, fillOpacity: op, interactive: false}).addTo(averageLayer);
       avgMap.set(i + ',' + j, v);
-    }
+      return {i, j, color, opacity: op};
+    });
     averageLayer.addTo(map);
   } catch (e) {
     console.error('Erreur chargement durée moyenne :', e);
@@ -466,9 +381,7 @@ async function showRoute() {
   if (token !== routeToken) return;
   if (j.error) { info.textContent = j.error; return; }
   const lines = [];
-  const pts = [];
   for (const leg of j.legs) {
-    pts.push(...leg.coords);
     if (leg.type === 'car') {
       L.polyline(leg.coords, {color: '#0050ff', weight: 2, opacity: 0.9}).addTo(routeLayer);
       lines.push('— Voiture : ' + fmt(leg.min) + ', ' + leg.kmh + 'sec (' + leg.km + 'km)');
@@ -494,25 +407,26 @@ async function geocode(q) {
   } : null;
 }
 
-async function search() {
-  const q = document.getElementById('addr').value.trim();
+async function searchInput(id, notFound) {
+  const input = document.getElementById(id);
+  const q = input.value.trim();
   if (!q) return;
   let r;
   try { r = await geocode(q); }
   catch (e) { status.textContent = 'Géocodeur local indisponible.'; return; }
-  if (!r) { status.textContent = 'Adresse introuvable.'; return; }
-  document.getElementById('addr').value = shortAddr(r);
-  draw(+r.lat, +r.lon);
+  if (!r) { status.textContent = notFound; return; }
+  input.value = r.display_name;
+  return r;
+}
+
+async function search() {
+  const r = await searchInput('addr', 'Adresse introuvable.');
+  if (r) draw(+r.lat, +r.lon);
 }
 
 async function searchDest() {
-  const q = document.getElementById('dest').value.trim();
-  if (!q) return;
-  let r;
-  try { r = await geocode(q); }
-  catch (e) { status.textContent = 'Géocodeur local indisponible.'; return; }
-  if (!r) { status.textContent = 'Destination introuvable.'; return; }
-  document.getElementById('dest').value = shortAddr(r);
+  const r = await searchInput('dest', 'Destination introuvable.');
+  if (!r) return;
   destPt = {lat: +r.lat, lon: +r.lon};
   showDest();
 }
@@ -531,27 +445,27 @@ async function optimise() {
 }
 
 function onLimit() { clearTimeout(optTimer); optTimer = setTimeout(optimise, 20); }
-document.getElementById('maxd').addEventListener('input', onLimit);
-document.getElementById('opt').addEventListener('change', onLimit);
-document.getElementById('godest').onclick = searchDest;
-document.getElementById('dest').addEventListener('keydown', e => { if (e.key === 'Enter') searchDest(); });
-document.getElementById('go').onclick = search;
-document.getElementById('dept').addEventListener('change', e => toggleDept(e.target.checked));
-document.getElementById('reg').addEventListener('change', e => toggleReg(e.target.checked));
-document.getElementById('reg2015').addEventListener('change', e => toggleReg2015(e.target.checked));
-document.getElementById('avg').addEventListener('change', e => toggleAverage(e.target.checked));
-document.getElementById('mode').addEventListener('change', e => toggleMode(e.target.checked));
-const PAL = ['base', 'saturation', 'viridis', 'turbo'];
-function onPalette(id) {
-  const on = document.getElementById(id).checked;
-  PAL.forEach(p => document.getElementById(p).checked = false);
-  document.getElementById(on ? id : 'base').checked = true;
-  if (document.getElementById('avg').checked) toggleAverage(true);
-  else paint();
-}
-PAL.forEach(p => document.getElementById(p).addEventListener('change', () => onPalette(p)));
-document.getElementById('addr').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
-document.getElementById('addr').addEventListener('input', e => {
+
+listen('maxd', 'input', onLimit);
+listen('opt', 'change', onLimit);
+listen('godest', 'click', searchDest);
+listen('dest', 'keydown', e => e.key === 'Enter' && searchDest());
+listen('go', 'click', search);
+Object.keys(ADMIN_LAYERS).forEach(id => {
+  listen(id, 'change', e => toggleAdmin(id, e.target.checked));
+});
+listen('avg', 'change', e => toggleAverage(e.target.checked));
+listen('mode', 'change', e => toggleMode(e.target.checked));
+
+document.querySelectorAll('input[name="palette"]').forEach(input => {
+  input.addEventListener('change', () => {
+    if (document.getElementById('avg').checked) toggleAverage(true);
+    else paint();
+  });
+});
+listen('addr', 'keydown', e => e.key === 'Enter' && search());
+
+listen('addr', 'input', e => {
   if (e.target.value.trim()) return;
   drawToken++; routeToken++;
   rowData = null; rowModes = null; origin = null;
@@ -561,7 +475,7 @@ document.getElementById('addr').addEventListener('input', e => {
   if (destPt) showDest();
 });
 
-document.getElementById('dest').addEventListener('input', e => {
+listen('dest', 'input', e => {
   if (e.target.value.trim()) return;
   routeToken++;
   destPt = null;
@@ -620,7 +534,7 @@ map.on('mousemove', e => {
 });
 
 map.on('mouseout', () => { document.getElementById('tip').style.display = 'none'; });
-document.getElementById('hov').addEventListener('change', e => {
+listen('hov', 'change', e => {
   if (!e.target.checked) document.getElementById('tip').style.display = 'none';
 });
 load();

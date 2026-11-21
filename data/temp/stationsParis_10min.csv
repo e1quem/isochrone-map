@@ -1,7 +1,0 @@
-stop_id,stop_name,stop_lat,stop_lon,minutes_voiture
-StopArea:OCE87113001,Paris Est,48.87674200,2.358424000,8
-StopArea:OCE87271007,Paris Gare du Nord,48.88013600,2.354851000,9
-StopArea:OCE87547000,Paris Austerlitz,48.84228500,2.364891000,9
-StopArea:OCE87686006,Paris Gare de Lyon Hall 1 - 2,48.84494500,2.373481000,8
-StopArea:OCE87686667,Paris Bercy Bourg. Pays d'Auv.,48.83921500,2.382791000,10
-StopArea:OCE87737429,Paris-Austerlitz Routiere,48.84153600,2.367945000,9

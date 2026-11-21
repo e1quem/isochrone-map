@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Serve the precomputed France map and its interactive APIs."""
+import argparse
 import json
 import math
 import os
@@ -31,6 +32,8 @@ ADDOK_URL = os.environ.get('ADDOK_URL', 'http://127.0.0.1:7878').rstrip('/')
 ADDOK_CONFIG = ROOT / 'scripts' / 'general' / 'addok.conf'
 REDIS_CONFIG = Path(
     os.environ.get('REDIS_CONFIG', '/opt/homebrew/etc/redis.conf'))
+REDIS_LOG = ROOT / 'data' / 'temp' / 'redis.log'
+ADDOK_LOG = ROOT / 'data' / 'temp' / 'addok.log'
 
 with np.load(DATASET / 'access.npz') as data:
     V = data['V']
@@ -118,7 +121,7 @@ def start_redis():
         raise FileNotFoundError('redis-server introuvable dans le PATH')
     if not REDIS_CONFIG.is_file():
         raise FileNotFoundError(f'Configuration Redis absente: {REDIS_CONFIG}')
-    log_path = ROOT / 'data' / 'temp' / 'redis.log'
+    log_path = REDIS_LOG
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open('a', encoding='utf-8') as log:
         process = subprocess.Popen(
@@ -153,7 +156,7 @@ def stop_redis(process):
 def start_addok():
     if addok_ready():
         return None
-    log_path = ROOT / 'data' / 'temp' / 'addok.log'
+    log_path = ADDOK_LOG
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open('a', encoding='utf-8') as log:
         process = subprocess.Popen(
@@ -384,7 +387,13 @@ class Handler(SimpleHTTPRequestHandler):
             left -= len(chunk)
 
 
-if __name__ == '__main__':
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        '--clean-logs', action='store_true',
+        default=os.environ.get('ISOCHRONE_CLEAN_LOGS') == '1',
+        help='supprimer les logs Redis et Addok après arrêt')
+    args = parser.parse_args()
     os.chdir(ROOT)
     redis_process = start_redis()
     try:
@@ -395,3 +404,10 @@ if __name__ == '__main__':
             stop_addok(addok_process)
     finally:
         stop_redis(redis_process)
+        if args.clean_logs:
+            osrm.remove_log(REDIS_LOG)
+            osrm.remove_log(ADDOK_LOG)
+
+
+if __name__ == '__main__':
+    main()

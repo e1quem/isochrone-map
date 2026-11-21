@@ -3,8 +3,10 @@
 import argparse
 import math
 import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from general import osrm
@@ -32,9 +34,24 @@ def run_script(script_name, arguments, env):
     script_path = SCRIPTS / script_name
     if not script_path.is_file():
         raise FileNotFoundError(f'Script introuvable: {script_path}')
-    subprocess.run(
+    process = subprocess.Popen(
         [sys.executable, '-B', str(script_path), *arguments],
-        cwd=ROOT, env=env, check=True)
+        cwd=ROOT, env=env, start_new_session=True)
+    try:
+        returncode = process.wait()
+    except KeyboardInterrupt:
+        if process.poll() is None:
+            process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        raise
+    if returncode in (130, -signal.SIGINT, -signal.SIGTERM):
+        raise KeyboardInterrupt
+    if returncode:
+        raise subprocess.CalledProcessError(returncode, process.args)
 
 
 def main():
@@ -47,12 +64,16 @@ def main():
     parser.add_argument('--lon', type=float, help='longitude (alternative à --coord)')
     parser.add_argument('--budget', type=int, default=60,
                         help='budget en minutes, maximum 60 (défaut : 60)')
-    parser.add_argument('--pas', type=float, default=0.1,
-                        help='pas de la grille en km (défaut : 0.1)')
-    parser.add_argument('--workers', type=int, default=1,
-                        help='requêtes OSRM parallèles, ou blocs si plusieurs (défaut : 1)')
+    parser.add_argument('--pas', type=float, default=0.25,
+                        help='pas de la grille en km (défaut : 0.25)')
+    parser.add_argument('--workers', type=int, default=6,
+                        help='requêtes OSRM parallèles, ou blocs si plusieurs (défaut : 6)')
     parser.add_argument('--mode', choices=('full', 'estimation'), default='full',
                         help='mode isochrone (défaut : full)')
+    parser.add_argument('--debug', action='store_true',
+                        help='afficher les journaux détaillés')
+    parser.add_argument('--clean-logs', action='store_true',
+                        help='supprimer les logs OSRM après arrêt')
     args = parser.parse_args()
 
     if args.coord is not None:
@@ -75,32 +96,53 @@ def main():
     if args.workers < 1:
         parser.error('--workers doit être supérieur ou égal à 1')
 
+    os.environ['ISOCHRONE_DEBUG'] = '1' if args.debug else '0'
     common = ['--nom', args.nom, '--lat', repr(lat), '--lon', repr(lon),
               '--budget', str(args.budget)]
     env = os.environ | {
         'OSRM_CAR_URL': CAR_URL,
         'OSRM_FOOT_URL': FOOT_URL,
+        'ISOCHRONE_PIPELINE': '1',
     }
-    processes = []
+    services = []
     try:
-        processes.append(osrm.start(
-            CAR_URL, osrm.profile_base('car'),
-            ROOT / 'data' / 'temp' / 'osrm-car.log'))
-        processes.append(osrm.start(
-            FOOT_URL, osrm.profile_base('foot'),
-            ROOT / 'data' / 'temp' / 'osrm-foot.log'))
+        car_log = ROOT / 'data' / 'temp' / 'osrm-car.log'
+        foot_log = ROOT / 'data' / 'temp' / 'osrm-foot.log'
+        car_process = osrm.start(
+            CAR_URL, osrm.profile_base('car'), car_log)
+        services.append(
+            (car_process, car_log if car_process is not None else None))
+        foot_process = osrm.start(
+            FOOT_URL, osrm.profile_base('foot'), foot_log)
+        services.append(
+            (foot_process, foot_log if foot_process is not None else None))
+        stations_started = time.perf_counter()
         run_script('individual/stations.py', [
             *common, '--pas', str(args.pas),
         ], env)
+        stations_seconds = time.perf_counter() - stations_started
+        jours_started = time.perf_counter()
         run_script('general/trainTransit.py', ['sweep', *common], env)
+        jours_seconds = time.perf_counter() - jours_started
+        if not args.debug:
+            print(
+                f'Stations ({stations_seconds:.1f}s) & '
+                f'Jours ({jours_seconds:.1f}s)',
+                flush=True)
         run_script('individual/isochrone.py', [
             *common, '--mode', args.mode, '--pas', str(args.pas),
             '--workers', str(args.workers),
         ], env)
+    except KeyboardInterrupt:
+        return 130
     finally:
-        for process in reversed(processes):
-            osrm.stop(process)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        for process, log_path in reversed(services):
+            osrm.stop(
+                process, quiet=True,
+                log_path=log_path if args.clean_logs else None)
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

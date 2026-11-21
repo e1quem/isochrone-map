@@ -350,6 +350,8 @@ def main():
                         help='valider un dataset existant sans rien recalculer')
     parser.add_argument('--osrm-base', type=Path,
                         help='base OSRM sans extension .osrm')
+    parser.add_argument('--clean-logs', action='store_true',
+                        help='supprimer les logs OSRM, Redis et Addok après arrêt')
     args = parser.parse_args()
     if args.validate_only and args.serve:
         parser.error('--validate-only et --serve sont incompatibles')
@@ -361,9 +363,11 @@ def main():
         for key in ('transit', 'access', 'index', 'full', 'modes')
     ) and dataset_format_version(paths) == DATASET_FORMAT_VERSION
     osrm_process = None
+    osrm_log = None
     env = os.environ.copy()
     env['OSRM_URL'] = os.environ.get('OSRM_URL', DEFAULT_OSRM_URL).rstrip('/')
     env['ISOCHRONE_DATASET'] = str(paths['dataset'])
+    env['ISOCHRONE_CLEAN_LOGS'] = '1' if args.clean_logs else '0'
     env['PYTHONUNBUFFERED'] = '1'
     try:
         if complete:
@@ -426,17 +430,19 @@ def main():
 
         if args.serve:
             if osrm_process is None:
+                osrm_log = paths['work'] / 'osrm.log'
                 osrm_process = osrm.start(
                     env['OSRM_URL'], osrm.find_base(args.osrm_base),
-                    paths['work'] / 'osrm.log')
+                    osrm_log)
             run_stage('serve', [GENERAL / 'server.py'], env)
     finally:
-        osrm.stop(osrm_process)
+        osrm.stop(
+            osrm_process,
+            log_path=osrm_log if args.clean_logs else None)
 
 
 if __name__ == '__main__':
     try:
         main()
     except KeyboardInterrupt:
-        print('\nInterrompu.')
         raise SystemExit(130)

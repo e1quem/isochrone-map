@@ -10,7 +10,7 @@ import time
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, SCRIPTS)
-from general import osrm
+from general import console, osrm
 from general.trainTransit import budget_tag
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -102,14 +102,14 @@ def main():
         if distance_km(args.lat, args.lon, station['_lat'], station['_lon'])
         <= car_km
     ]
-    car_times = access_times(
-        origin, car_stations, snap_limit_m, args.budget * 60, CAR_URL)
     foot_km = args.budget / 60 * MAX_FOOT_KMH
     foot_stations = [
         station for station in stations
         if distance_km(args.lat, args.lon, station['_lat'], station['_lon'])
         <= foot_km
     ]
+    car_times = access_times(
+        origin, car_stations, snap_limit_m, args.budget * 60, CAR_URL)
     foot_times = access_times(
         origin, foot_stations, snap_limit_m, args.budget * 60, FOOT_URL)
     if not car_times and not foot_times:
@@ -129,7 +129,6 @@ def main():
             'seconds_voiture': '' if car is None else f'{car:.3f}',
             'seconds_pied': '' if foot is None else f'{foot:.3f}',
         })
-
     csv_tmp = f'{output_csv}.tmp'
     with open(csv_tmp, 'w', encoding='utf-8', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=['stop_id', 'stop_name', 'stop_lat', 'stop_lon',
@@ -149,12 +148,18 @@ def main():
         }, metadata_file, ensure_ascii=False, indent=2)
     os.replace(csv_tmp, output_csv)
     os.replace(metadata_tmp, metadata_path)
-    print('ORIGIN', args.nom, args.lat, args.lon)
-    print('BUDGET', args.budget)
-    print('STATIONS INPUT', len(stations))
-    print('STATIONS KEPT', len(kept))
-    print('TIME', f'{time.perf_counter() - started:.3f}')
+    console.debug('ORIGIN', args.nom, args.lat, args.lon)
+    console.debug('BUDGET', args.budget)
+    console.debug('STATIONS INPUT', len(stations))
+    console.debug('STATIONS KEPT', len(kept))
+    console.debug('TIME', f'{time.perf_counter() - started:.3f}')
+    if not console.DEBUG and not os.environ.get('ISOCHRONE_PIPELINE'):
+        print(
+            f'Stations : {len(stations)} analysées, {len(kept)} conservées '
+            f'({time.perf_counter() - started:.1f}s)',
+            flush=True)
 
 
 if __name__ == '__main__':
+    console.install_silent_exit()
     main()
