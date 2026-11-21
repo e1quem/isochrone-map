@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Car and walking isochrone using coarse-to-fine OSRM tables."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from concurrent.futures import (
+    ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED)
 import csv
 from html import escape
 import json
@@ -20,6 +21,12 @@ from individual.stations import MAX_CAR_KMH
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TEMP_DIR = os.path.join(ROOT, 'data', 'temp')
 HTML_TEMPLATE = os.path.join(ROOT, 'web', 'generalMap.html')
+ADMIN_BOUNDARY_PATHS = {
+    'departments': os.path.join(ROOT, 'data', 'map', 'departements.geojson'),
+    'regions': os.path.join(ROOT, 'data', 'map', 'regions.geojson'),
+    'regions_2015': os.path.join(
+        ROOT, 'data', 'map', 'regions-avant-redecoupage-2015.geojson'),
+}
 BUDGET_MINUTES = None
 GRID_SPACING_KM = None
 GRID_LAT_STEP = None
@@ -31,6 +38,20 @@ CAR_URL = os.environ.get('OSRM_CAR_URL', osrm.URL)
 FOOT_URL = os.environ.get('OSRM_FOOT_URL', 'http://127.0.0.1:5011')
 PROFILES = (('voiture', CAR_URL), ('pied', FOOT_URL))
 MODE_SPEED_KMH = {'voiture': MAX_CAR_KMH, 'pied': 7}
+MODE_BITS = {'voiture': 1, 'pied': 2}
+TRAIN_BIT = 4
+MODE_CODES = {1: 0, 2: 1, 5: 2, 6: 3, 7: 4}
+MODE_LABELS = (
+    'Voiture', 'Piéton', 'Voiture & Train',
+    'Piéton & Train', 'Piéton & Voiture & Train',
+)
+MODE_COLORS = ('#8dd3c7', '#ffffb3', '#bebada', '#fb8072', '#80b1d3')
+MODE_TIE_MASKS = (2, 6, 7, 5, 1)
+MODE_RANK_BY_MASK = np.full(256, 255, dtype=np.uint8)
+MODE_RANK_BY_CODE = np.full(len(MODE_LABELS), 255, dtype=np.uint8)
+for _rank, _mask in enumerate(MODE_TIE_MASKS):
+    MODE_RANK_BY_MASK[_mask] = _rank
+    MODE_RANK_BY_CODE[MODE_CODES[_mask]] = _rank
 SOURCE_TILE_DEGREES = 0.1
 SOURCE_FILTER_MIN_SOURCES = 8
 ACCESS_SPACING_KM = 5.0
@@ -45,6 +66,13 @@ STOP_TO_STATION = {}
 
 def compact_number(value):
     return f'{value:g}'
+
+
+def embedded_json(path):
+    with open(path, encoding='utf-8') as source:
+        return json.dumps(
+            json.load(source), ensure_ascii=False,
+            separators=(',', ':')).replace('</', '<\\/')
 
 
 def step_tag(step):
@@ -81,11 +109,18 @@ def read_sources(input_path, name, lat, lon):
                 continue
             stop_id = row.get('stop_id', '')
             stop_name = row.get('stop_name', '')
-            if stop_id not in grouped or seconds < grouped[stop_id]['seconds']:
-                grouped[stop_id] = {
-                    'stop_id': stop_id, 'name': stop_name,
+            access_mode = row.get('access_mode', '')
+            if not access_mode:
+                raise ValueError(
+                    'access_mode absent du CSV trains; relancez trainTransit sweep')
+            if access_mode not in MODE_BITS:
+                raise ValueError(f'access_mode inconnu: {access_mode!r}')
+            station_id = STOP_TO_STATION.get(stop_id, stop_id)
+            if station_id not in grouped or seconds < grouped[station_id]['seconds']:
+                grouped[station_id] = {
+                    'stop_id': station_id, 'name': stop_name,
                     'lat': row_lat, 'lon': row_lon,
-                    'seconds': seconds,
+                    'seconds': seconds, 'access_mode': access_mode,
                 }
     return [
         {
@@ -164,8 +199,14 @@ def iter_circle_points(source, lat_step=None, lon_step=None,
 def source_key(source):
     return (
         f'{source["name"]}|{source["lat"]:.7f}|{source["lon"]:.7f}|'
-        f'{source["seconds"]:.6f}'
+        f'{source["seconds"]:.6f}|{source.get("access_mode", "")}'
     )
+
+
+def source_path_mask(source):
+    if source.get('is_origin'):
+        return 0
+    return TRAIN_BIT | MODE_BITS.get(source.get('access_mode'), 0)
 
 
 def source_blocks(sources):
@@ -221,6 +262,44 @@ def fine_destinations(coarse_keys, coarse_lat_step=None,
         for i, j, lat, lon in zip(
             ii[mask], jj[mask], latitudes[mask], longitudes[mask])
     ]
+
+
+def origin_coarse_keys(source, errors):
+    coarse = build_destinations(
+        [source], ACCESS_LAT_STEP, ACCESS_LON_STEP,
+        MODE_SPEED_KMH['voiture'])
+    keys = sorted(coarse)
+    if not keys:
+        return None
+    destinations = [coarse[key] for key in keys]
+    payload = osrm.table_matrix(
+        [source], destinations, errors, 'access origine', CAR_URL)
+    if payload is None:
+        return None
+    remaining = remaining_seconds(source)
+    snap_limit_m = GRID_SPACING_KM * 2000
+    margin = (
+        ACCESS_SPACING_KM * 3600 / MODE_SPEED_KMH['voiture']
+        + 2 * snap_limit_m * 3.6 / MODE_SPEED_KMH['voiture']
+    )
+    reached = {
+        key
+        for key, duration, destination in zip(
+            keys, payload['durations'][0], payload['destinations'])
+        if destination.get('distance') is not None
+        and float(destination['distance']) <= snap_limit_m
+        and duration is not None
+        and float(duration) <= remaining + margin
+    }
+    if not reached:
+        return None
+    # shortcut: retain a halo; the exact fine pass remains the boundary authority.
+    return {
+        (i + di, j + dj)
+        for i, j in reached
+        for di in (-1, 0, 1)
+        for dj in (-1, 0, 1)
+    }
 
 
 def access_coarse_keys(source):
@@ -319,7 +398,7 @@ def run_query(task, block_number, snap_limit_m):
         'ok': matrix is not None,
     }
     if matrix is None:
-        return task, None, packet, errors
+        return task, None, None, packet, errors
     totals = task['base'][:, None] + np.array(
         matrix['durations'], dtype=float)
     snaps = np.array([
@@ -329,7 +408,21 @@ def run_query(task, block_number, snap_limit_m):
     ])
     totals[:, snaps > snap_limit_m] = np.inf
     totals[np.isnan(totals)] = np.inf
-    return task, totals.min(axis=0), packet, errors
+    source_masks = np.asarray([
+        source_path_mask(source) | MODE_BITS[task['mode']]
+        for source in task['sources']
+    ], dtype=np.uint8)
+    best = np.full(len(task['destinations']), np.inf)
+    masks = np.full(len(task['destinations']), 255, dtype=np.uint8)
+    for mask in MODE_TIE_MASKS:
+        rows = np.flatnonzero(source_masks == mask)
+        if not len(rows):
+            continue
+        candidate = totals[rows].min(axis=0)
+        better = candidate < best
+        best[better] = candidate[better]
+        masks[better] = mask
+    return task, best, masks, packet, errors
 
 
 def query_results(tasks, block_number, snap_limit_m, workers):
@@ -342,14 +435,17 @@ def query_results(tasks, block_number, snap_limit_m, workers):
         return run_query(task, block_number, snap_limit_m)
 
     with ThreadPoolExecutor(max_workers=workers) as executor:
-        yield from executor.map(run, tasks)
+        futures = [executor.submit(run, task) for task in tasks]
+        for future in as_completed(futures):
+            yield future.result()
 
 
 def process_block(block_number, sources, workers=1):
     started = time.perf_counter()
     result = {
         'number': block_number, 'source_count': len(sources), 'destinations': 0,
-        'valid_source_count': 0, 'packets': [], 'errors': [], 'best': {},
+        'valid_source_count': 0, 'packets': [], 'errors': [],
+        'best': {}, 'modes': {},
         'complete': True,
     }
     snap_limit_m = GRID_SPACING_KM * 2000
@@ -383,6 +479,8 @@ def process_block(block_number, sources, workers=1):
             coarse = set()
             for source in active:
                 reached = access_coarse_keys(source)
+                if reached is None and source.get('is_origin'):
+                    reached = origin_coarse_keys(source, result['errors'])
                 if reached is None:
                     fine_map.update(build_destinations(
                         [source], GRID_LAT_STEP, GRID_LON_STEP,
@@ -397,20 +495,37 @@ def process_block(block_number, sources, workers=1):
         result['destinations'] += len(fine)
         mode_states[mode] = {
             'fine': fine, 'best': np.full(len(fine), np.inf),
+            'masks': np.full(len(fine), 255, dtype=np.uint8),
             'packets': [], 'errors': [], 'complete': True,
         }
         tasks.extend(query_tasks(
             mode, active, fine, snap_limit_m, url, MODE_SPEED_KMH[mode]))
 
-    for task, totals, packet, errors in query_results(
+    for task, totals, masks, packet, errors in query_results(
             tasks, block_number, snap_limit_m, workers):
         state = mode_states[task['mode']]
+        print(f'BLOC_REQUETE bloc={block_number} '
+              f'etape={packet["stage"]} paquet={packet["number"]} '
+              f'sources={packet["sources"]} '
+              f'destinations={packet["destinations"]} '
+              f'secondes={packet["seconds"]:.3f} ok={packet["ok"]}',
+              flush=True)
         state['packets'].append(packet)
         state['errors'].extend(errors)
         state['complete'] &= packet['ok']
         if totals is not None:
             indices = task['indices']
-            state['best'][indices] = np.minimum(state['best'][indices], totals)
+            previous = state['best'][indices]
+            better = (
+                (totals < previous)
+                | (
+                    (totals == previous)
+                    & (MODE_RANK_BY_MASK[masks]
+                       < MODE_RANK_BY_MASK[state['masks'][indices]])
+                )
+            )
+            state['best'][indices[better]] = totals[better]
+            state['masks'][indices[better]] = masks[better]
 
     for state in mode_states.values():
         result['packets'].extend(state['packets'])
@@ -419,9 +534,22 @@ def process_block(block_number, sources, workers=1):
         for d in np.flatnonzero(state['best'] <= BUDGET_MINUTES * 60):
             key, point_lat, point_lon = state['fine'][d]
             total = float(state['best'][d])
+            mode = MODE_CODES.get(int(state['masks'][d]))
+            if mode is None:
+                continue
             old = result['best'].get(key)
-            if old is None or total < old[0]:
+            old_mode = result['modes'].get(key)
+            if (
+                old is None
+                or total < old[0]
+                or (
+                    total == old[0]
+                    and MODE_RANK_BY_MASK[state['masks'][d]]
+                    < MODE_RANK_BY_CODE[old_mode]
+                )
+            ):
                 result['best'][key] = (total, point_lat, point_lon)
+                result['modes'][key] = mode
     result['elapsed_seconds'] = time.perf_counter() - started
     result['table_seconds'] = sum(packet['seconds'] for packet in result['packets'])
     return result
@@ -444,13 +572,17 @@ def estimate(sources, blocks):
 
 def load_checkpoint(path, signature):
     if not os.path.exists(path):
-        return {'signature': signature, 'statuses': {}, 'best': {}, 'errors': []}
+        return {
+            'signature': signature, 'statuses': {}, 'best': {},
+            'modes': {}, 'errors': [],
+        }
     with open(path, encoding='utf-8') as checkpoint_file:
         state = json.load(checkpoint_file)
     if state.get('signature') != signature:
         raise ValueError('Checkpoint incompatible avec origine, budget, pas ou sources; refus de le réutiliser.')
     state.setdefault('statuses', {})
     state.setdefault('best', {})
+    state.setdefault('modes', {})
     state.setdefault('errors', [])
     return state
 
@@ -462,32 +594,51 @@ def save_checkpoint(path, state):
     os.replace(temporary, path)
 
 
-def merge_best(best, local):
+def merge_best(best, modes, local, local_modes):
     for key, candidate in local.items():
         old = best.get(key)
-        if old is None or candidate[0] < old[0]:
+        mode = local_modes[key]
+        if (
+            old is None
+            or candidate[0] < old[0]
+            or (
+                candidate[0] == old[0]
+                and MODE_RANK_BY_CODE[mode] < MODE_RANK_BY_CODE[modes[key]]
+            )
+        ):
             best[key] = candidate
+            modes[key] = mode
 
 
-def write_outputs(best, output_paths, name, lat, lon):
+def write_outputs(best, modes, output_paths, name, lat, lon):
     os.makedirs(os.path.dirname(output_paths['html']), exist_ok=True)
     csv_tmp = f"{output_paths['csv']}.tmp"
     html_tmp = f"{output_paths['html']}.tmp"
     with open(csv_tmp, 'w', encoding='utf-8', newline='') as output_file:
         writer = csv.writer(output_file, lineterminator='\n')
-        writer.writerow(['lat', 'lon', 'seconds_totales'])
+        writer.writerow(['lat', 'lon', 'seconds_totales', 'mode'])
         for _key, (total, point_lat, point_lon) in sorted(best.items()):
+            mode = modes.get(_key, -1)
             writer.writerow([
                 f'{point_lat:.6f}', f'{point_lon:.6f}', f'{total:.3f}',
+                MODE_LABELS[mode] if 0 <= mode < len(MODE_LABELS) else '',
             ])
     points = json.dumps([{
         'lat': value[1], 'lon': value[2], 'minutes': value[0] / 60,
-    }
-                         for value in best.values()], separators=(',', ':')).replace('</', '<\\/')
+        'mode': modes.get(key, -1),
+    } for key, value in best.items()], separators=(',', ':')).replace('</', '<\\/')
     with open(HTML_TEMPLATE, encoding='utf-8') as template_file:
         page = template_file.read()
     replacements = {
         '__POINTS__': points,
+        '__MODE_COLORS__': json.dumps(MODE_COLORS),
+        '__MODE_LABELS__': json.dumps(MODE_LABELS, ensure_ascii=False),
+        '__ADMIN_DEPARTMENTS__': embedded_json(
+            ADMIN_BOUNDARY_PATHS['departments']),
+        '__ADMIN_REGIONS__': embedded_json(
+            ADMIN_BOUNDARY_PATHS['regions']),
+        '__ADMIN_REGIONS_2015__': embedded_json(
+            ADMIN_BOUNDARY_PATHS['regions_2015']),
         'GRID_LAT_STEP': repr(GRID_LAT_STEP),
         'GRID_LON_STEP': repr(GRID_LON_STEP),
         'BUDGET_MINUTES': str(BUDGET_MINUTES),
@@ -530,7 +681,7 @@ def run_full(sources, blocks, args, output_paths):
     block_sources = {str(i): [source_key(source) for source in block]
                      for i, block in enumerate(blocks, 1)}
     signature = {
-        'script_version': 13,
+        'script_version': 15,
         'name': args.nom, 'lat': args.lat, 'lon': args.lon,
         'budget_minutes': BUDGET_MINUTES, 'pas_km': GRID_SPACING_KM,
         'pas_grossier_km': COARSE_SPACING_KM,
@@ -565,11 +716,17 @@ def run_full(sources, blocks, args, output_paths):
                         'destinations': 0, 'coarse_destinations': 0,
                         'valid_source_count': 0, 'packets': [],
                         'errors': [f'bloc={block_number}: {type(exc).__name__}: {exc}'],
-                        'best': {}, 'complete': False, 'table_seconds': 0.0,
+                        'best': {}, 'modes': {}, 'complete': False,
+                        'table_seconds': 0.0,
                     }
                 key = str(block_number)
-                merge_best(state['best'], {
-                    f'{i},{j}': value for (i, j), value in result['best'].items()})
+                merge_best(
+                    state['best'], state['modes'],
+                    {f'{i},{j}': value
+                     for (i, j), value in result['best'].items()},
+                    {f'{i},{j}': value
+                     for (i, j), value in result['modes'].items()},
+                )
                 state['statuses'][key] = 'complete' if result['complete'] else 'incomplete'
                 errors.extend(result['errors'])
                 state['errors'] = errors
@@ -582,12 +739,6 @@ def run_full(sources, blocks, args, output_paths):
                         for message in result['errors']:
                             journal.write(json.dumps({'block': block_number, 'message': message},
                                                      ensure_ascii=False) + '\n')
-                for packet in result['packets']:
-                    print(f'BLOC_REQUETE bloc={block_number} '
-                          f'etape={packet["stage"]} paquet={packet["number"]} '
-                          f'sources={packet["sources"]} '
-                          f'destinations={packet["destinations"]} '
-                          f'secondes={packet["seconds"]:.3f} ok={packet["ok"]}', flush=True)
                 print(f'BLOC {block_number}/{len(blocks)} sources={result["source_count"]} '
                       f'sources_sur_route={result["valid_source_count"]} '
                       f'destinations_grossieres={result["coarse_destinations"]} '
@@ -608,7 +759,9 @@ def run_full(sources, blocks, args, output_paths):
 
     best = {tuple(map(int, key.split(','))): tuple(value)
             for key, value in state['best'].items()}
-    write_outputs(best, output_paths, args.nom, args.lat, args.lon)
+    modes = {tuple(map(int, key.split(','))): int(value)
+             for key, value in state['modes'].items()}
+    write_outputs(best, modes, output_paths, args.nom, args.lat, args.lon)
     if all(status == 'complete' for status in state['statuses'].values()):
         cleanup_temporary_files(output_paths)
     print('BLOCKS_TOTAL', len(blocks), 'BLOCKS_RETRAITES', len(pending))

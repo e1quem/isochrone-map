@@ -54,7 +54,7 @@ PARIS_TRANSFER_MINUTES = {
 }
 OUTPUT_FIELDS = [
     'stop_id', 'stop_name', 'stop_lat', 'stop_lon',
-    'seconds_totales', 'route_type', 'jour',
+    'seconds_totales', 'route_type', 'access_mode', 'jour',
 ]
 WEEKDAYS_FR = (
     'lundi', 'mardi', 'mercredi', 'jeudi',
@@ -409,9 +409,12 @@ def command_sweep(args):
             origin_id = origin['stop_id']
             if origin_id not in stops:
                 continue
-            access_seconds = min(
-                float(origin.get('seconds_voiture') or 'inf'),
-                float(origin.get('seconds_pied') or 'inf'),
+            car_seconds = float(origin.get('seconds_voiture') or 'inf')
+            foot_seconds = float(origin.get('seconds_pied') or 'inf')
+            access_seconds, access_mode = (
+                (car_seconds, 'voiture')
+                if car_seconds <= foot_seconds
+                else (foot_seconds, 'pied')
             )
             if not math.isfinite(access_seconds):
                 continue
@@ -427,13 +430,13 @@ def command_sweep(args):
                     continue
                 old = day_best.get(stop_id)
                 if old is None or elapsed < old[0]:
-                    day_best[stop_id] = (elapsed, route_type)
+                    day_best[stop_id] = (elapsed, route_type, access_mode)
 
         weekday = WEEKDAYS_FR[service_date.weekday()]
-        for stop_id, (elapsed, route_type) in day_best.items():
+        for stop_id, (elapsed, route_type, access_mode) in day_best.items():
             old = best.get(stop_id)
             if old is None or elapsed < old[0]:
-                best[stop_id] = (elapsed, route_type, weekday)
+                best[stop_id] = (elapsed, route_type, access_mode, weekday)
         print(
             f'JOUR {service_date.isoformat()} {weekday}: '
             f'services={len(trips)}, arrets_atteints={len(day_best)}, '
@@ -447,7 +450,7 @@ def command_sweep(args):
             output, fieldnames=OUTPUT_FIELDS, lineterminator='\n')
         writer.writeheader()
         rows = []
-        for stop_id, (elapsed, route_type, weekday) in best.items():
+        for stop_id, (elapsed, route_type, access_mode, weekday) in best.items():
             stop = stops[stop_id]
             rows.append({
                 'stop_id': stop_id,
@@ -456,6 +459,7 @@ def command_sweep(args):
                 'stop_lon': stop.get('stop_lon', ''),
                 'seconds_totales': f'{float(elapsed):.3f}',
                 'route_type': route_type,
+                'access_mode': access_mode,
                 'jour': weekday,
             })
         rows.sort(key=lambda row: float(row['seconds_totales']))

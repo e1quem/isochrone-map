@@ -215,7 +215,8 @@ def table_matrix(sources, destinations, errors, label, url=URL):
     destination_ids = ';'.join(map(
         str, range(first_destination, first_destination + len(destinations))))
     request_url = (f'{url}/table/v1/driving/{path}?sources={source_ids}'
-                   f'&destinations={destination_ids}&annotations=duration')
+                   f'&destinations={destination_ids}&annotations=duration'
+                   '&generate_hints=false')
 
     def valid(payload):
         durations = payload.get('durations')

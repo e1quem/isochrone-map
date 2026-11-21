@@ -11,8 +11,6 @@
     #map { flex: 1; }
     .leaflet-container, .leaflet-interactive, .leaflet-container canvas, .leaflet-grab, .leaflet-dragging .leaflet-grab { cursor: crosshair !important; }
     .leaflet-container:focus, .leaflet-container *:focus { outline: none !important; }
-    .legend{padding:9px 11px;background:#ffffffed;border-radius:8px;box-shadow:0 1px 8px #0003;line-height:1.5;font:14px system-ui,sans-serif}
-    .legend i{display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:2px}
     #tip { position: fixed; display: none; pointer-events: none; z-index: 2000; background: #fff; border: 1px solid #000; padding: 2px 5px; font-size: 10px;}
   </style>
 
@@ -21,12 +19,40 @@
     <div style="margin-left:10px;margin-bottom:4px;font-size:14px">Coordonnées : ORIGIN_LAT, ORIGIN_LON | Budget : BUDGET_MINUTES min | Pas : GRID_SPACING_KM km
     <label for="hov" style="margin-left:15px">Curseur :</label>
     <input id="hov" type="checkbox" style="vertical-align:middle">
+    <label for="mode" style="margin-left:15px">Mode :</label>
+    <input id="mode" type="checkbox" style="vertical-align:middle">
+  </div>
+  <div style="margin-left:10px;margin-bottom:6px;font-size:14px">
+    <label for="dept" style="margin-left:10px">Départements :</label>
+    <input id="dept" type="checkbox" style="vertical-align:middle">
+    <label for="reg" style="margin-left:15px">Régions :</label>
+    <input id="reg" type="checkbox" style="vertical-align:middle">
+    <label for="reg2015" style="margin-left:15px">Régions (pre-2015) :</label>
+    <input id="reg2015" type="checkbox" style="vertical-align:middle">
+  </div>
+  <div style="margin-left:10px;margin-bottom:10px;font-size:14px">
+    <label for="base">Base :</label>
+    <input id="base" type="checkbox" checked style="vertical-align:middle">
+    <label for="saturation" style="margin-left:15px">Saturé :</label>
+    <input id="saturation" type="checkbox" style="vertical-align:middle">
+    <label for="viridis" style="margin-left:15px">Viridis :</label>
+    <input id="viridis" type="checkbox" style="vertical-align:middle">
+    <label for="turbo" style="margin-left:15px">Turbo :</label>
+    <input id="turbo" type="checkbox" style="vertical-align:middle">
   </div>
   <div id="map"></div>
   <div id="tip"></div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/d3-color@3"></script>
+  <script src="https://unpkg.com/d3-interpolate@3"></script>
+  <script src="https://unpkg.com/d3-scale-chromatic@3"></script>
   <script>
     const points = __POINTS__;
+    const MODE_COLORS = __MODE_COLORS__;
+    const MODE_LABELS = __MODE_LABELS__;
+    const ADMIN_DEPARTMENTS = __ADMIN_DEPARTMENTS__;
+    const ADMIN_REGIONS = __ADMIN_REGIONS__;
+    const ADMIN_REGIONS_2015 = __ADMIN_REGIONS_2015__;
     const BINS = [
       '#051c66', '#092775', '#0d3284', '#113e92', '#1649a1', '#1a54b0',
       '#1e5fbf', '#1a6dc2', '#167bc6', '#1388c9', '#0f96cc', '#17a0cd',
@@ -37,6 +63,21 @@
     ];
     const bands = Math.max(1, Math.ceil(BUDGET_MINUTES * 2));
     function colorFor(minutes) {
+      const ratio = Math.min(1, Math.max(0, minutes / BUDGET_MINUTES));
+      if (document.getElementById('viridis').checked) {
+        return d3.interpolateViridis(1 - ratio);
+      }
+      if (document.getElementById('turbo').checked) {
+        return d3.interpolateTurbo(ratio);
+      }
+      if (document.getElementById('saturation').checked) {
+        const t = Math.pow(ratio, 0.72);
+        const hue = (140 - 400 * t + 720) % 360;
+        const light = Math.max(
+          19 + 31 * Math.min(t * 2.9, 1),
+          40 + 6 * Math.min(minutes / 60, 1));
+        return 'hsl(' + hue + ',100%,' + light + '%)';
+      }
       const band = Math.floor(minutes * 2);
       return BINS[Math.min(BINS.length - 1,
         Math.floor(band * BINS.length / bands))];
@@ -48,6 +89,12 @@
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap'
     }).addTo(map);
+    map.createPane('adminPane');
+    map.getPane('adminPane').style.zIndex = 410;
+    const deptLayer = L.layerGroup();
+    const regLayer = L.layerGroup();
+    const reg2015Layer = L.layerGroup();
+    let deptLoaded = false, regLoaded = false, reg2015Loaded = false;
     function fmt(m) {
       const totalSec = Math.round(m * 60);
       const h = Math.floor(totalSec / 3600);
@@ -59,16 +106,19 @@
       if (!e.target.checked) document.getElementById('tip').style.display = 'none';
     });
     const renderer = L.canvas({padding: .25});
+    const timeLayer = L.layerGroup().addTo(map);
+    const modeLayer = L.layerGroup();
+    const timeCells = [];
     const bounds = [];
     for (const point of points) {
       const color = colorFor(point.minutes);
-      L.rectangle([
+      const rectangle = L.rectangle([
         [point.lat - halfLat, point.lon - halfLon],
         [point.lat + halfLat, point.lon + halfLon]
       ], {
         renderer, color, weight: 0, opacity: 0,
         fillColor: color, fillOpacity: .72
-      }).addTo(map)
+      }).addTo(timeLayer)
         .on('mousemove', e => {
           const tip = document.getElementById('tip');
           if (!document.getElementById('hov').checked) { tip.style.display = 'none'; return; }
@@ -78,8 +128,94 @@
           tip.style.display = 'block';
         })
         .on('mouseout', () => { document.getElementById('tip').style.display = 'none'; });
+      timeCells.push({point, rectangle});
       bounds.push([point.lat, point.lon]);
     }
+    function toggleAdmin(id, data, layer, loaded) {
+      const input = document.getElementById(id);
+      if (!input.checked) {
+        map.removeLayer(layer);
+        return loaded;
+      }
+      if (!loaded) {
+        L.geoJSON(data, {
+          pane: 'adminPane',
+          style: {color: '#000000', weight: 0.5, opacity: 0.3, fill: false},
+          interactive: false
+        }).addTo(layer);
+      }
+      layer.addTo(map);
+      return true;
+    }
+    const PALETTES = ['base', 'saturation', 'viridis', 'turbo'];
+    function repaintTimes() {
+      for (const {point, rectangle} of timeCells) {
+        const color = colorFor(point.minutes);
+        rectangle.setStyle({color, fillColor: color});
+      }
+    }
+    function choosePalette(id) {
+      const selected = document.getElementById(id).checked;
+      PALETTES.forEach(name => {
+        document.getElementById(name).checked = false;
+      });
+      document.getElementById(selected ? id : 'base').checked = true;
+      repaintTimes();
+    }
+    let modeLayerBuilt = false;
+    function showMode(enabled) {
+      document.getElementById('tip').style.display = 'none';
+      if (enabled) {
+        if (!modeLayerBuilt) {
+          for (const point of points) {
+            const color = MODE_COLORS[point.mode] || '#777';
+            L.rectangle([
+              [point.lat - halfLat, point.lon - halfLon],
+              [point.lat + halfLat, point.lon + halfLon]
+            ], {
+              renderer, color, weight: 0, opacity: 0,
+              fillColor: color, fillOpacity: .72
+            }).addTo(modeLayer)
+              .on('mousemove', e => {
+                const tip = document.getElementById('tip');
+                if (!document.getElementById('hov').checked) return;
+                tip.textContent = MODE_LABELS[point.mode] || 'Mode inconnu';
+                tip.style.left = (e.originalEvent.clientX + 14) + 'px';
+                tip.style.top = (e.originalEvent.clientY + 14) + 'px';
+                tip.style.display = 'block';
+              })
+              .on('mouseout', () => {
+                document.getElementById('tip').style.display = 'none';
+              });
+          }
+          modeLayerBuilt = true;
+        }
+        map.removeLayer(timeLayer);
+        modeLayer.addTo(map);
+      } else {
+        map.removeLayer(modeLayer);
+        timeLayer.addTo(map);
+      }
+    }
+    document.getElementById('mode').addEventListener('change', e => {
+      showMode(e.target.checked);
+    });
+    document.getElementById('dept').addEventListener('change', () => {
+      deptLoaded = toggleAdmin(
+        'dept', ADMIN_DEPARTMENTS, deptLayer, deptLoaded);
+    });
+    document.getElementById('reg').addEventListener('change', () => {
+      regLoaded = toggleAdmin('reg', ADMIN_REGIONS, regLayer, regLoaded);
+    });
+    document.getElementById('reg2015').addEventListener('change', () => {
+      reg2015Loaded = toggleAdmin(
+        'reg2015', ADMIN_REGIONS_2015, reg2015Layer, reg2015Loaded);
+    });
+    PALETTES.forEach(name => {
+      document.getElementById(name).addEventListener('change', () => {
+        choosePalette(name);
+      });
+    });
     // L.marker([ORIGIN_LAT, ORIGIN_LON]) // basic marker drawing
 
     // drawing markers with boundaries : 
