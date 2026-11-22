@@ -4,15 +4,15 @@
 
 Le dataset pré-calculé est regroupé sous `data/france-5km/` :
 
-- `manifest.json` : paramètres, dimensions et empreintes ;
+- `manifest.json` : paramètres, dimensions et tailles de fichiers ;
 - `transit.npz` : matrice train et identifiants des gares ;
 - `access.npz` : matrices gare-cellule et cellule-gare ;
 - `index.npz` : clés de grille et compteurs ;
 - `full.npy` : matrice finale utilisée par la carte ;
 - `full_modes.npy` : mode du meilleur trajet (`0` voiture, `1` train, `2` écart inférieur à 5 minutes).
 
-La matrice directe est conservée dans `.work/direct.npz`. Le serveur expose les
-clés via `/api/index` et la matrice finale via `/dataset/full.npy`.
+La matrice directe temporaire est supprimée après construction.
+Le serveur expose les clés via `/api/index` et la matrice finale via `/dataset/full.npy`.
 
 ## Commandes
 
@@ -43,29 +43,14 @@ Si Redis a déjà été configuré comme service permanent, exécuter une fois
 `brew services stop redis`. Pour mettre à jour la BAN, télécharger à nouveau
 l'archive et remplacer `data/addok.db` et le dump Redis.
 
-Le pipeline reprend automatiquement les étapes absentes ou incomplètes.
+Le pipeline détecte les étapes absentes et la version du format.
 Il démarre OSRM si nécessaire, réutilise une instance existante et arrête
 uniquement le processus qu'il a lui-même lancé.
-L'option `--clean-logs` supprime les logs OSRM, Redis et Addok après l'arrêt.
+Les logs OSRM, Redis et Addok sont supprimés après l'arrêt.
+
+Carte depuis un point :
 
 ```bash
-python3 scripts/mainGeneral.py 5 --validate-only
-```
-
-Commandes détaillées :
-
-```bash
-# Carte depuis une adresse
-python3 scripts/mainIndividual.py \
-  --nom Paris --coord 48.8566,2.3522 --budget 60
-
-# Dataset France entière
-python3 scripts/general/trainTransit.py matrix --all
-python3 scripts/general/buildDataset.py roads
-python3 scripts/general/buildDataset.py direct
-python3 scripts/general/buildDataset.py full
-
-# Interface web
-python3 scripts/general/server.py
+python3 scripts/mainIndividual.py --nom DijonTest --coord 47.329858,5.040441
 ```
 

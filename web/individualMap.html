@@ -26,7 +26,7 @@
   </div>
 
   <div style="margin-left:10px;margin-bottom:6px;font-size:14px">
-    <label for="dept" style="margin-left:10px">Départements :</label>
+    <label for="dept">Départements :</label>
     <input id="dept" type="checkbox" style="vertical-align:middle">
     <label for="reg" style="margin-left:15px">Régions :</label>
     <input id="reg" type="checkbox" style="vertical-align:middle">
@@ -56,13 +56,10 @@
   <script>
     const MODE_COLORS = __MODE_COLORS__;
     const MODE_LABELS = __MODE_LABELS__;
-    const ADMIN_DEPARTMENTS = __ADMIN_DEPARTMENTS__;
-    const ADMIN_REGIONS = __ADMIN_REGIONS__;
-    const ADMIN_REGIONS_2015 = __ADMIN_REGIONS_2015__;
     const ADMIN_LAYERS = {
-      dept: {data: ADMIN_DEPARTMENTS, layer: L.layerGroup()},
-      reg: {data: ADMIN_REGIONS, layer: L.layerGroup()},
-      reg2015: {data: ADMIN_REGIONS_2015, layer: L.layerGroup()}
+      dept: {url: '../../web/data/departements.geojson', layer: L.layerGroup()},
+      reg: {url: '../../web/data/regions.geojson', layer: L.layerGroup()},
+      reg2015: {url: '../../web/data/regions-avant-redecoupage-2015.geojson', layer: L.layerGroup()}
     };
     const adminLoaded = new Set();
     const BINS = [
@@ -112,7 +109,7 @@
         return d3.interpolateTurbo(ratio);
       }
       if (document.getElementById('saturation').checked) {
-        const t = Math.pow(ratio, 0.72);
+        const t = Math.pow(ratio, 1);
         const hue = (140 - 400 * t + 720) % 360;
         const light = Math.max(
           19 + 31 * Math.min(t * 2.9, 1),
@@ -243,19 +240,27 @@
     }
     repaintTimes();
 
-    function toggleAdmin(id, checked) {
+    async function toggleAdmin(id, checked) {
       const item = ADMIN_LAYERS[id];
       if (!checked) {
         map.removeLayer(item.layer);
         return;
       }
       if (!adminLoaded.has(id)) {
-        L.geoJSON(item.data, {
-          pane: 'adminPane',
-          style: {color: '#000000', weight: 0.5, opacity: 0.3, fill: false},
-          interactive: false
-        }).addTo(item.layer);
-        adminLoaded.add(id);
+        try {
+          const response = await fetch(item.url);
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          L.geoJSON(await response.json(), {
+            pane: 'adminPane',
+            style: {color: '#000000', weight: 0.5, opacity: 0.3, fill: false},
+            interactive: false
+          }).addTo(item.layer);
+          adminLoaded.add(id);
+        } catch (error) {
+          console.error('Erreur chargement couche administrative :', error);
+          document.getElementById(id).checked = false;
+          return;
+        }
       }
       item.layer.addTo(map);
     }

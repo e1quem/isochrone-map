@@ -1,108 +1,61 @@
-#!/usr/bin/env python3
-"""Build GTFS transit data, sweep reachable stations, or inspect a journey."""
+from bisect import bisect_left
+from collections import defaultdict
+from pathlib import Path
+import numpy as np
 import argparse
-import csv
 import datetime
 import heapq
 import json
 import math
-import os
-import sys
 import time
-import unicodedata
-from collections import defaultdict
-from pathlib import Path
-
-import numpy as np
+import csv
+import sys
+import os
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 SCRIPTS = ROOT / 'scripts'
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
-from general import console
+
+from general import console, osrm
 
 TEMP_DIR = ROOT / 'data' / 'temp'
 GTFS = ROOT / 'data' / 'Export_OpenData_SNCF_GTFS_NewTripId'
-DEFAULT_TRANSIT = ROOT / 'data' / 'france-5km' / 'transit.npz'
 
-SERVICE_DATES = tuple(
-    datetime.date(2027, 1, 11) + datetime.timedelta(days=i) for i in range(7))
-SAME_STATION_TRANSFER_MINUTES = 5
-NEARBY_TRANSFER_RADIUS_METERS = 1500
-NEARBY_TRANSFER_FIXED_MINUTES = 5
-WALKING_DISTANCE_FACTOR = 1.3
-WALKING_SPEED_METERS_PER_SECOND = 1.25
-PARIS_STATION_IDS = {
-    'stlazare': 'StopArea:OCE87384008',
-    'nord': 'StopArea:OCE87271007',
-    'est': 'StopArea:OCE87113001',
-    'montparnasse': 'StopArea:OCE87391003',
-    'austerlitz': 'StopArea:OCE87547000',
-    'lyon': 'StopArea:OCE87686006',
-    'bercy': 'StopArea:OCE87686667',
-}
-PARIS_TRANSFER_BUFFER_MINUTES = 10
+SERVICE_DATES = tuple(datetime.date(2027, 1, 11) + datetime.timedelta(days=i) for i in range(7)) # On considère la 2ème semaine de janvier comme semaine lambda d'horaires de trains
+SAME_STATION_TRANSFER_MINUTES, NEARBY_TRANSFER_RADIUS_METERS, NEARBY_TRANSFER_FIXED_MINUTES = 5, 1500, 5
+WALKING_DISTANCE_FACTOR, WALKING_SPEED_METERS_PER_SECOND, PARIS_TRANSFER_BUFFER_MINUTES = 1.3, 1.25, 10
+PARIS_STATION_IDS = {'stlazare': 'StopArea:OCE87384008', 'nord': 'StopArea:OCE87271007', 'est': 'StopArea:OCE87113001',
+    'montparnasse': 'StopArea:OCE87391003', 'austerlitz': 'StopArea:OCE87547000', 'lyon': 'StopArea:OCE87686006', 'bercy': 'StopArea:OCE87686667'}
 PARIS_TRANSFER_MINUTES = {
-    'stlazare': {'nord': 7, 'est': 11, 'montparnasse': 17,
-                 'austerlitz': 20, 'lyon': 13, 'bercy': 14},
-    'nord': {'stlazare': 7, 'est': 2, 'montparnasse': 24,
-             'austerlitz': 16, 'lyon': 15, 'bercy': 17},
-    'est': {'stlazare': 12, 'nord': 2, 'montparnasse': 23,
-            'austerlitz': 17, 'lyon': 22, 'bercy': 17},
-    'montparnasse': {'stlazare': 17, 'nord': 25, 'est': 24,
-                     'austerlitz': 22, 'lyon': 31, 'bercy': 17},
-    'austerlitz': {'stlazare': 19, 'nord': 22, 'est': 18,
-                   'montparnasse': 29, 'lyon': 7, 'bercy': 12},
-    'lyon': {'stlazare': 13, 'nord': 17, 'est': 25,
-             'montparnasse': 26, 'austerlitz': 8, 'bercy': 6},
-    'bercy': {'stlazare': 12, 'nord': 24, 'est': 19,
-              'montparnasse': 19, 'austerlitz': 14, 'lyon': 6},
-}
+    'stlazare': {'nord': 7, 'est': 11, 'montparnasse': 17, 'austerlitz': 20, 'lyon': 13, 'bercy': 14},
+    'nord': {'stlazare': 7, 'est': 2, 'montparnasse': 24, 'austerlitz': 16, 'lyon': 15, 'bercy': 17},
+    'est': {'stlazare': 12, 'nord': 2, 'montparnasse': 23, 'austerlitz': 17, 'lyon': 22, 'bercy': 17},
+    'montparnasse': {'stlazare': 17, 'nord': 25, 'est': 24, 'austerlitz': 22, 'lyon': 31, 'bercy': 17},
+    'austerlitz': {'stlazare': 19, 'nord': 22, 'est': 18, 'montparnasse': 29, 'lyon': 7, 'bercy': 12},
+    'lyon': {'stlazare': 13, 'nord': 17, 'est': 25, 'montparnasse': 26, 'austerlitz': 8, 'bercy': 6},
+    'bercy': {'stlazare': 12, 'nord': 24, 'est': 19, 'montparnasse': 19, 'austerlitz': 14, 'lyon': 6},}
 OUTPUT_FIELDS = [
     'stop_id', 'stop_name', 'stop_lat', 'stop_lon',
-    'seconds_totales', 'route_type', 'access_mode', 'jour',
-]
-WEEKDAYS_FR = (
-    'lundi', 'mardi', 'mercredi', 'jeudi',
-    'vendredi', 'samedi', 'dimanche',
-)
+    'seconds_totales', 'route_type', 'access_mode', 'jour',]
+WEEKDAYS_FR = ('lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche',)
 
 
 def read_csv(path):
     with open(path, encoding='utf-8-sig', newline='') as source:
         return list(csv.DictReader(source))
 
-
 def seconds(value):
     hours, minutes, secs = (int(part) for part in value.split(':'))
     return hours * 3600 + minutes * 60 + secs
 
-
-def haversine_m(lat1, lon1, lat2, lon2):
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp = p2 - p1
-    dl = math.radians(lon2 - lon1)
-    a = (
-        math.sin(dp / 2) ** 2
-        + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    )
-    return 2 * 6371000.0 * math.asin(min(1.0, math.sqrt(a)))
-
-
-def normalized(text):
-    text = unicodedata.normalize('NFKD', text.casefold())
-    return ''.join(char for char in text if char.isalnum())
-
-
 def budget_tag(minutes):
     return f'{minutes // 60}h' if minutes % 60 == 0 else f'{minutes}min'
-
 
 def hhmm(value):
     hours, minutes = divmod(int(value) // 60, 60)
     suffix = f' (+{hours // 24}j)' if hours >= 24 else ''
     return f'{hours % 24:02d}:{minutes:02d}{suffix}'
-
 
 def load_network():
     exceptions = read_csv(GTFS / 'calendar_dates.txt')
@@ -115,16 +68,16 @@ def load_network():
 
     route_types = {
         row['route_id']: row['route_type']
-        for row in read_csv(GTFS / 'routes.txt')
-    }
+        for row in read_csv(GTFS / 'routes.txt')}
+
     stops = {
         row['stop_id']: row
-        for row in read_csv(GTFS / 'stops.txt')
-    }
+        for row in read_csv(GTFS / 'stops.txt')}
+
     trip_meta = {
         row['trip_id']: (row['service_id'], row['route_id'])
-        for row in read_csv(GTFS / 'trips.txt')
-    }
+        for row in read_csv(GTFS / 'trips.txt')}
+
     trip_rows = defaultdict(list)
     for row in read_csv(GTFS / 'stop_times.txt'):
         trip_rows[row['trip_id']].append(row)
@@ -146,16 +99,14 @@ def load_network():
 
     transfers = {
         station_id: {
-            station_id: SAME_STATION_TRANSFER_MINUTES * 60,
-        }
-        for station_id in station_info
-    }
+            station_id: SAME_STATION_TRANSFER_MINUTES * 60}
+        for station_id in station_info}
+
     paris_pairs = {
         (PARIS_STATION_IDS[a], PARIS_STATION_IDS[b]):
             (minutes + PARIS_TRANSFER_BUFFER_MINUTES) * 60
         for a, row in PARIS_TRANSFER_MINUTES.items()
-        for b, minutes in row.items()
-    }
+        for b, minutes in row.items()}
 
     cell_size = 0.01
     coord_grid = defaultdict(list)
@@ -170,7 +121,8 @@ def load_network():
                     if right <= left:
                         continue
                     right_lat, right_lon = station_coords[right]
-                    distance = haversine_m(lat, lon, right_lat, right_lon)
+                    distance = 1000 * osrm.haversine_km(
+                        lat, lon, right_lat, right_lon, radius=6371.0)
                     if distance < NEARBY_TRANSFER_RADIUS_METERS:
                         duration = (
                             NEARBY_TRANSFER_FIXED_MINUTES * 60
@@ -193,8 +145,8 @@ def load_network():
         active_trips = {
             trip_id
             for trip_id, (service_id, _route_id) in trip_meta.items()
-            if service_id in active
-        }
+            if service_id in active}
+
         trips = {}
         departures = defaultdict(list)
         for trip_id in active_trips:
@@ -206,16 +158,15 @@ def load_network():
                 (
                     row['stop_id'],
                     seconds(row['arrival_time']),
-                    seconds(row['departure_time']),
-                )
-                for row in rows if row['stop_id'] in stops
-            ]
+                    seconds(row['departure_time']),)
+                for row in rows if row['stop_id'] in stops]
+
             if not sequence:
                 continue
             trips[trip_id] = (
                 sequence,
-                route_types.get(trip_meta[trip_id][1], ''),
-            )
+                route_types.get(trip_meta[trip_id][1], ''))
+
             for index, (stop_id, _arrival, departure) in enumerate(sequence):
                 departures[stop_station[stop_id]].append(
                     (departure, trip_id, index, stop_id))
@@ -226,14 +177,7 @@ def load_network():
 
 
 def departures_after(options, ready):
-    low, high = 0, len(options)
-    while low < high:
-        middle = (low + high) // 2
-        if options[middle][0] < ready:
-            low = middle + 1
-        else:
-            high = middle
-    return options[low:]
+    return options[bisect_left(options, (ready,)):]
 
 
 def add_stops(heap, distance, sequence, start, stop, route_type=None,
@@ -494,19 +438,11 @@ def command_matrix(args):
     if output.exists():
         raise FileExistsError(f'Refusing to overwrite existing file: {output}')
     stops, stop_station, station_info, days, transfers = load_network()
-    if args.all:
-        origins = [
-            stop_id for stop_id, stop in stops.items()
-            if stop.get('location_type') == '1'
-        ]
-    else:
-        origins = [
-            item.strip() for item in args.stations.split(',') if item.strip()
-        ]
-        invalid = [stop_id for stop_id in origins if stop_id not in stops]
-        if invalid:
-            raise ValueError('IDs absents du GTFS: ' + ','.join(invalid[:20]))
-    origins = list(dict.fromkeys(origins))
+    # matrix is always built for every parent station
+    origins = [
+        stop_id for stop_id, stop in stops.items()
+        if stop.get('location_type') == '1'
+    ]
 
     station_ids = list(station_info)
     index = {station_id: position for position, station_id in enumerate(station_ids)}
@@ -544,60 +480,6 @@ def command_matrix(args):
     print('SECONDS_TOTAL', f'{time.perf_counter() - started:.3f}')
 
 
-def command_detail(args):
-    data = np.load(args.transit)
-    ids = [str(value) for value in data['ids']]
-    stops, stop_station, station_info, days, transfers = load_network()
-    candidates = []
-    for label, query in (('départ', args.depart), ('arrivée', args.arrivee)):
-        normalized_query = normalized(query)
-        names = {
-            station_id: normalized(
-                station_info.get(station_id, {}).get('stop_name', ''))
-            for station_id in ids
-        }
-        matches = [
-            station_id for station_id in ids
-            if names[station_id] == normalized_query
-        ] or [
-            station_id for station_id in ids
-            if normalized_query in names[station_id]
-        ]
-        if len(matches) != 1:
-            options = [
-                (station_id, station_info[station_id].get('stop_name'))
-                for station_id in matches
-            ]
-            raise ValueError(f'{label}: précisez le nom; candidats={options[:15]}')
-        candidates.append(matches[0])
-    origin, destination = candidates
-    expected = float(data['train'][ids.index(origin), ids.index(destination)])
-    headsign = {
-        row['trip_id']: row['trip_headsign']
-        for row in read_csv(GTFS / 'trips.txt')
-    }
-    best = best_journey(
-        origin, destination, expected, days, transfers, stop_station)
-    if best is None:
-        raise RuntimeError('Aucun trajet trouvé sous la durée de la matrice.')
-    (elapsed, stop_id, predecessor), date, trips = best
-    legs = journey_legs(stop_id, predecessor)
-    print('DEPART', station_info[origin].get('stop_name'))
-    print('ARRIVEE', station_info[destination].get('stop_name'))
-    print('MATRICE_MIN', expected)
-    print('TROUVE_MIN', round(elapsed / 60, 2), 'jour', date.isoformat())
-    for trip, board_index, alight_index in legs:
-        sequence, route_type = trips[trip]
-        departure = sequence[board_index]
-        arrival = sequence[alight_index]
-        print(
-            f"train {headsign.get(trip, '?')} (type {route_type}) | "
-            f"{stops[departure[0]]['stop_name']} {hhmm(departure[2])} -> "
-            f"{stops[arrival[0]]['stop_name']} {hhmm(arrival[1])} | "
-            f"{round((arrival[1] - departure[2]) / 60)} min"
-        )
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -610,20 +492,11 @@ def main():
     sweep.set_defaults(function=command_sweep)
 
     matrix = commands.add_parser('matrix', help='produire transit.npz')
-    selection = matrix.add_mutually_exclusive_group(required=True)
-    selection.add_argument('--stations', help='IDs de gares séparés par des virgules')
-    selection.add_argument('--all', action='store_true')
-    matrix.add_argument('--output', default=DEFAULT_TRANSIT)
+    matrix.add_argument('--output', required=True)
     matrix.set_defaults(function=command_matrix)
 
-    detail = commands.add_parser('detail', help='afficher le détail d’un trajet')
-    detail.add_argument('--depart', required=True)
-    detail.add_argument('--arrivee', required=True)
-    detail.add_argument('--transit', default=DEFAULT_TRANSIT)
-    detail.set_defaults(function=command_detail)
-
     args = parser.parse_args()
-    if getattr(args, 'budget', 1) <= 0:
+    if args.command == 'sweep' and args.budget <= 0:
         parser.error('--budget doit être strictement positif')
     args.function(args)
 

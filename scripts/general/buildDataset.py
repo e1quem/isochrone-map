@@ -1,42 +1,30 @@
-#!/usr/bin/env python3
-"""Build the aggregate road matrices and final France-wide dataset."""
+from numba import njit, prange
+from pathlib import Path
+import numpy as np
 import argparse
-import csv
 import hashlib
 import json
-import math
-import os
-import sys
 import time
-from pathlib import Path
-
-import numpy as np
-from numba import njit, prange
+import math
+import csv
+import sys
+import os
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SCRIPTS))
+
 from general import osrm
 
 ROOT = SCRIPTS.parent
-DATA_PATHS = osrm.dataset_paths()
-DATASET, ACCESS = DATA_PATHS['dataset'], DATA_PATHS['access']
 STOPS = ROOT / 'data' / 'Export_OpenData_SNCF_GTFS_NewTripId' / 'stops.txt'
 
-LAT_REF = 48.584972694523586
-FRANCE = (41.3, 51.1, -5.2, 9.6)
-STATION_BATCH = 300
-CELL_BATCH = 500
-REVERSE_BATCH = 250
-SOURCE_BLOCK = 50
-INF16 = 65535
-COUNT_MAX_MINUTES = 800
+STATION_BATCH, CELL_BATCH, REVERSE_BATCH = 300, 500, 250
+SOURCE_BLOCK, INF16, COUNT_MAX_MINUTES = 50, 65535, 800
 MODE_EQUIVALENT_MINUTES = 5
 
 
 def load_inputs(step):
-    lat_step = step / 111.195
-    lon_step = step / (
-        111.195 * math.cos(math.radians(LAT_REF)))
+    lat_step, lon_step = osrm.grid_steps(step)
     stations = []
     with STOPS.open(encoding='utf-8-sig', newline='') as source:
         for row in csv.DictReader(source):
@@ -44,47 +32,30 @@ def load_inputs(step):
                 stations.append((
                     row['stop_id'], float(row['stop_lat']), float(row['stop_lon'])))
 
-    lat_min, lat_max, lon_min, lon_max = FRANCE
+    lat_min, lat_max, lon_min, lon_max = osrm.FRANCE
     i0, i1 = math.ceil(lat_min / lat_step), math.floor(lat_max / lat_step)
     j0, j1 = math.ceil(lon_min / lon_step), math.floor(lon_max / lon_step)
     cells = [
         ((i, j), i * lat_step, j * lon_step)
         for i in range(i0, i1 + 1)
-        for j in range(j0, j1 + 1)
-    ]
+        for j in range(j0, j1 + 1)]
     sources = [
-        {'name': f'{i},{j}', 'lat': lat, 'lon': lon, 'minutes': 0.0}
-        for (i, j), lat, lon in cells
-    ]
+        {'name': f'{i},{j}', 'lat': lat, 'lon': lon}
+        for (i, j), lat, lon in cells]
+
     keys = np.asarray([cell[0] for cell in cells], dtype=np.int64)
     return stations, sources, cells, keys
 
 
-def table_for(sources, destinations, label):
+def road_minutes(sources, destinations, label):
     errors = []
     payload = osrm.table_matrix(sources, destinations, errors, label)
     if payload is None:
-        detail = errors[-1] if errors else 'réponse OSRM absente'
-        raise RuntimeError(f'{label}: {detail}')
-    durations = payload.get('durations')
-    source_points = payload.get('sources')
-    destination_points = payload.get('destinations')
-    if (not isinstance(durations, list) or len(durations) != len(sources) or
-            any(not isinstance(row, list) or len(row) != len(destinations)
-                for row in durations) or
-            not isinstance(source_points, list) or len(source_points) != len(sources) or
-            not isinstance(destination_points, list) or
-            len(destination_points) != len(destinations)):
-        raise RuntimeError(f'{label}: réponse OSRM incomplète')
-    return np.asarray(durations, dtype=float), source_points, destination_points
-
-
-def road_minutes(sources, destinations, label):
-    durations, source_points, destination_points = table_for(
-        sources, destinations, label)
+        raise RuntimeError(f'{label}: {errors[-1]}')
+    durations = np.asarray(payload['durations'], dtype=float)
     durations[np.isnan(durations)] = np.inf
-    durations[osrm.waypoint_snaps(source_points) > 5000, :] = np.inf
-    durations[:, osrm.waypoint_snaps(destination_points) > 5000] = np.inf
+    durations[osrm.waypoint_snaps(payload['sources']) > 5000, :] = np.inf
+    durations[:, osrm.waypoint_snaps(payload['destinations']) > 5000] = np.inf
     return durations / 60
 
 
@@ -105,8 +76,7 @@ def fill_road_matrix(matrix, sources, destinations, row_batch, column_batch,
 
 
 def command_roads(args):
-    if args.output.exists() and not args.force:
-        raise FileExistsError(f'Dataset déjà présent: {args.output}')
+    output = osrm.dataset_paths(args.pas)['access']
     stations, sources, cells, keys = load_inputs(args.pas)
     station_ids = np.asarray([station[0] for station in stations])
     station_points = list(stations)
@@ -116,9 +86,9 @@ def command_roads(args):
     to_cells = np.full(
         (len(stations), len(cells)), np.inf, dtype=np.float32)
     station_sources = [
-        {'name': station_id, 'lat': lat, 'lon': lon, 'minutes': 0.0}
-        for station_id, lat, lon in stations
-    ]
+        {'name': station_id, 'lat': lat, 'lon': lon}
+        for station_id, lat, lon in stations]
+
     fill_road_matrix(
         to_cells, station_sources, cells, STATION_BATCH, CELL_BATCH,
         'GARE_CASES')
@@ -128,8 +98,8 @@ def command_roads(args):
         to_stations, sources, station_points, REVERSE_BATCH, len(stations),
         'CASES_GARES')
 
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = Path(f'{args.output}.tmp.npz')
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = Path(f'{output}.tmp.npz')
     np.savez_compressed(
         temporary,
         M=to_cells,
@@ -137,8 +107,8 @@ def command_roads(args):
         keys=keys,
         station_ids=station_ids,
     )
-    os.replace(temporary, args.output)
-    print('OUTPUT', args.output)
+    os.replace(temporary, output)
+    print('OUTPUT', output)
     print('SECONDS_TOTAL', f'{time.perf_counter() - started:.1f}')
 
 
@@ -148,8 +118,7 @@ def load_access(path):
             'M': data['M'],
             'V': data['V'],
             'keys': data['keys'],
-            'station_ids': [str(value) for value in data['station_ids']],
-        }
+            'station_ids': [str(value) for value in data['station_ids']]}
 
 
 def routable_cells(access):
@@ -169,17 +138,20 @@ def fingerprint(*arrays):
 
 
 def command_direct(args):
-    work = args.access.parent / '.work'
+    paths = osrm.dataset_paths(args.pas)
+    work = paths['work']
     work.mkdir(parents=True, exist_ok=True)
     direct_path = work / 'direct.npy'
     partial_path = work / 'direct.partial.npy'
     progress_path = work / 'direct.progress'
     if direct_path.exists():
         raise FileExistsError(f'Matrice directe déjà présente: {direct_path}')
-    access = load_access(args.access)
+    access = load_access(paths['access'])
     origins, destinations = routable_cells(access)
+    if not np.array_equal(origins, destinations):
+        raise ValueError('Les cellules d’origine et de destination diffèrent')
     origin_keys = access['keys'][origins]
-    destination_keys = access['keys'][destinations]
+    destination_keys = origin_keys
     shape = (len(origin_keys), len(destination_keys))
     signature = fingerprint(
         origin_keys, destination_keys, origins, destinations,
@@ -199,8 +171,8 @@ def command_direct(args):
             'signature': signature,
             'shape': list(shape),
             'completed_blocks': [],
-            'block_seconds': {},
-        }
+            'block_seconds': {}}
+
     if partial_path.exists():
         result = np.lib.format.open_memmap(partial_path, mode='r+')
     else:
@@ -212,15 +184,12 @@ def command_direct(args):
             json.dumps(state, separators=(',', ':')) + '\n', encoding='utf-8')
 
     completed = set(state['completed_blocks'])
-    lat_step = args.pas / 111.195
-    lon_step = args.pas / (
-        111.195 * math.cos(math.radians(LAT_REF)))
+    lat_step, lon_step = osrm.grid_steps(args.pas)
     sources = [
         {
             'name': f'{int(i)},{int(j)}',
             'lat': int(i) * lat_step,
             'lon': int(j) * lon_step,
-            'minutes': 0.0,
         }
         for i, j in origin_keys
     ]
@@ -274,7 +243,7 @@ def command_direct(args):
 
 
 @njit(parallel=True)
-def minplus_block(to_stations, transit, to_cells, direct, output, modes):
+def minplus_block(to_stations, transit, to_cells, direct, output, modes): # 0 = voiture, 1=train, 2=écart voiture/train inférieur à 5min
     origin_count, station_count = to_stations.shape
     destination_count = to_cells.shape[1]
     for origin_index in prange(origin_count):
@@ -345,9 +314,7 @@ def minplus_block(to_stations, transit, to_cells, direct, output, modes):
 
 
 def count_destinations(matrix, destination_keys, step):
-    lat_step = step / 111.195
-    lon_step = step / (
-        111.195 * math.cos(math.radians(LAT_REF)))
+    lat_step, lon_step = osrm.grid_steps(step)
     corse = (
         (destination_keys[:, 0] * lat_step < 43.1)
         & (destination_keys[:, 1] * lon_step > 8.4)
@@ -373,16 +340,13 @@ def count_destinations(matrix, destination_keys, step):
 
 
 def command_full(args):
-    access = load_access(args.access)
-    dataset = args.access.parent
-    transit_path = args.transit or dataset / 'transit.npz'
-    direct_path = args.direct or dataset / '.work' / 'direct.npy'
-    output_path = args.output or dataset / 'full.npy'
-    modes_path = args.modes or dataset / 'full_modes.npy'
-    index_path = args.index or dataset / 'index.npz'
-    for path in (output_path, modes_path):
-        if path.exists() and not args.force:
-            raise FileExistsError(f'Matrice finale déjà présente: {path}')
+    paths = osrm.dataset_paths(args.pas)
+    access = load_access(paths['access'])
+    transit_path = paths['transit']
+    direct_path = paths['work'] / 'direct.npy'
+    output_path = paths['full']
+    modes_path = paths['modes']
+    index_path = paths['index']
     with np.load(transit_path) as transit:
         train_ids = [str(value) for value in transit['ids']]
         transit_matrix = np.asarray(transit['train'], dtype=np.float32)
@@ -393,11 +357,7 @@ def command_full(args):
     destination_keys = access['keys'][destinations]
     to_stations = np.ascontiguousarray(access['V'][origins])
     to_cells = np.ascontiguousarray(access['M'][:, destinations])
-    if direct_path.suffix == '.npz':
-        with np.load(direct_path) as archive:
-            direct = archive['direct.npy'] if 'direct.npy' in archive else archive['direct']
-    else:
-        direct = np.load(direct_path, mmap_mode='r')
+    direct = np.load(direct_path, mmap_mode='r')
     expected = (len(origins), len(destinations))
     if direct.shape != expected or direct.dtype != np.uint16:
         raise ValueError(f'Matrice directe attendue {expected} en uint16')
@@ -410,10 +370,9 @@ def command_full(args):
     modes_temporary = Path(f'{modes_path}.tmp.npy')
     modes = np.lib.format.open_memmap(
         modes_temporary, mode='w+', dtype=np.uint8, shape=expected)
-    block_size = 500
     started = time.perf_counter()
-    for start in range(0, len(origins), block_size):
-        end = min(start + block_size, len(origins))
+    for start in range(0, len(origins), CELL_BATCH):
+        end = min(start + CELL_BATCH, len(origins))
         direct_block = np.asarray(direct[start:end], dtype=np.float32)
         direct_block[direct_block == INF16] = np.inf
         minplus_block(
@@ -436,10 +395,8 @@ def command_full(args):
     index_temporary = Path(f'{index_path}.tmp.npz')
     np.savez_compressed(
         index_temporary,
-        origin_keys=origin_keys,
-        destination_keys=destination_keys,
-        origin_indices=origins,
-        destination_indices=destinations,
+        keys=origin_keys,
+        indices=origins,
         count=count,
     )
     output.flush()
@@ -461,27 +418,17 @@ def main():
 
     roads = commands.add_parser(
         'roads', help='calculer les matrices gare-cellule et cellule-gare')
-    roads.add_argument('--pas', type=float, default=5.0)
-    roads.add_argument('--output', type=Path, default=ACCESS)
-    roads.add_argument('--force', action='store_true')
+    roads.add_argument('--pas', type=float, required=True)
     roads.set_defaults(function=command_roads)
 
     direct = commands.add_parser(
         'direct', help='calculer les trajets automobiles directs')
-    direct.add_argument('--pas', type=float, default=5.0)
-    direct.add_argument('--access', type=Path, default=ACCESS)
+    direct.add_argument('--pas', type=float, required=True)
     direct.set_defaults(function=command_direct)
 
     full = commands.add_parser(
         'full', help='combiner train, accès routier et trajets directs')
-    full.add_argument('--pas', type=float, default=5.0)
-    full.add_argument('--access', type=Path, default=ACCESS)
-    full.add_argument('--transit', type=Path)
-    full.add_argument('--direct', type=Path)
-    full.add_argument('--output', type=Path)
-    full.add_argument('--modes', type=Path)
-    full.add_argument('--index', type=Path)
-    full.add_argument('--force', action='store_true')
+    full.add_argument('--pas', type=float, required=True)
     full.set_defaults(function=command_full)
 
     args = parser.parse_args()

@@ -1,81 +1,25 @@
-#!/usr/bin/env python3
-"""Build, validate, and serve the France-wide precomputed dataset."""
+from pathlib import Path
+import numpy as np
+import subprocess
 import argparse
 import datetime
-import hashlib
+import shutil
+import time
 import json
 import math
-import os
-import re
-import shutil
-import subprocess
 import sys
-import time
-from pathlib import Path
-
-import numpy as np
-from tqdm import tqdm
-
-from general import osrm
+import os
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / 'scripts'
+sys.path.insert(0, str(SCRIPTS))
+
+from general import osrm
+
 GENERAL = SCRIPTS / 'general'
 GTFS = ROOT / 'data' / 'Export_OpenData_SNCF_GTFS_NewTripId'
 DEFAULT_OSRM_URL = 'http://127.0.0.1:5010'
-INF16 = 65535
 DATASET_FORMAT_VERSION = 4
-STAGE_WEIGHTS = {
-    'transit': 3,
-    'roads': 12,
-    'direct': 80,
-    'full': 5,
-}
-
-
-class StageProgress:
-    def __init__(self, stages):
-        total_weight = sum(STAGE_WEIGHTS[stage] for stage in stages)
-        self.weights = {
-            stage: 100 * STAGE_WEIGHTS[stage] / total_weight
-            for stage in stages
-        }
-        self.offsets = {}
-        offset = 0.0
-        for stage in stages:
-            self.offsets[stage] = offset
-            offset += self.weights[stage]
-        self.current = 0.0
-        self.bar = tqdm(
-            total=100,
-            desc='France',
-            unit='%',
-            bar_format=(
-                '{desc}: {percentage:3.0f}%|{bar}| '
-                '{elapsed}<{remaining}, {rate_fmt} {postfix}'
-            ),
-        )
-
-    def update(self, stage, fraction):
-        fraction = min(1.0, max(0.0, fraction))
-        target = self.offsets[stage] + self.weights[stage] * fraction
-        if target > self.current:
-            self.bar.update(target - self.current)
-            self.current = target
-        self.bar.set_postfix_str(stage)
-
-    def reset_stage(self, stage):
-        difference = self.offsets[stage] - self.current
-        if difference:
-            self.bar.update(difference)
-        self.current = self.offsets[stage]
-        self.bar.set_postfix_str(stage)
-
-    def write(self, message):
-        self.bar.write(message)
-
-    def close(self):
-        self.bar.close()
 
 
 def physical_memory():
@@ -108,57 +52,13 @@ def validate_inputs(step, paths):
     paths['work'].mkdir(parents=True, exist_ok=True)
 
 
-def stage_fraction(label, line):
-    if label == 'transit':
-        match = re.search(r'^GARE (\d+)/(\d+)', line)
-        return int(match.group(1)) / int(match.group(2)) if match else None
-    if label == 'direct':
-        match = re.search(r'^DIRECT (\d+)/(\d+)', line)
-        return int(match.group(1)) / int(match.group(2)) if match else None
-    if label == 'full':
-        match = re.search(r'^FULL (\d+)/(\d+)', line)
-        return int(match.group(1)) / int(match.group(2)) if match else None
-    if label == 'roads':
-        match = re.search(r'^GARE_CASES (\d+)/(\d+)', line)
-        if match:
-            return 0.5 * int(match.group(1)) / int(match.group(2))
-        match = re.search(r'^CASES_GARES (\d+)/(\d+)', line)
-        if match:
-            return 0.5 + 0.5 * int(match.group(1)) / int(match.group(2))
-    return None
-
-
-def run_stage(label, arguments, env, progress=None):
+def run_stage(label, arguments, env):
     started = time.perf_counter()
     command = [sys.executable, '-u', *map(str, arguments)]
-    if progress is None:
-        subprocess.run(command, cwd=ROOT, env=env, check=True)
-        return
-    progress.write(f'\n[{label}]')
-    progress.update(label, 0)
-    process = subprocess.Popen(
-        command,
-        cwd=ROOT,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
-    )
-    if process.stdout is None:
-        raise RuntimeError(f'Impossible de lire la progression de {label}')
-    for line in process.stdout:
-        fraction = stage_fraction(label, line)
-        if fraction is None:
-            progress.write(line.rstrip())
-        else:
-            progress.update(label, fraction)
-    return_code = process.wait()
-    if return_code:
-        raise subprocess.CalledProcessError(return_code, command)
-    progress.update(label, 1.0)
-    progress.write(
-        f'[{label}] terminé en {time.perf_counter() - started:.1f}s')
+    print(f'\n[{label}]', flush=True)
+    # child stages print their own progress
+    subprocess.run(command, cwd=ROOT, env=env, check=True)
+    print(f'[{label}] terminé en {time.perf_counter() - started:.1f}s', flush=True)
 
 
 def ensure_osrm(process, url, base, log_path):
@@ -168,18 +68,17 @@ def ensure_osrm(process, url, base, log_path):
     return osrm.start(url, base, log_path)
 
 
-def run_osrm_stage(label, arguments, env, progress, process, url, base,
-                   log_path):
+def run_osrm_stage(label, arguments, env, process, url, base, log_path):
     process = ensure_osrm(process, url, base, log_path)
     try:
-        run_stage(label, arguments, env, progress)
+        run_stage(label, arguments, env)
     except subprocess.CalledProcessError:
         if osrm.ready(url):
             raise
-        progress.write(f'[{label}] OSRM perdu, redémarrage et reprise')
+        print(f'[{label}] OSRM perdu, redémarrage et reprise', flush=True)
         process = ensure_osrm(process, url, base, log_path)
-        progress.reset_stage(label)
-        run_stage(label, arguments, env, progress)
+        # direct resumes from its checkpoint; roads restarts from scratch
+        run_stage(label, arguments, env)
     return process
 
 
@@ -199,10 +98,8 @@ def validate_dataset(step, paths):
         train_ids = [str(value) for value in transit['ids']]
         train = transit['train']
     with np.load(paths['index']) as index:
-        origin_keys = index['origin_keys']
-        destination_keys = index['destination_keys']
-        origin_indices = index['origin_indices']
-        destination_indices = index['destination_indices']
+        routable_keys = index['keys']
+        routable_indices = index['indices']
         count = index['count']
     full = np.load(paths['full'], mmap_mode='r')
     modes = np.load(paths['modes'], mmap_mode='r')
@@ -215,11 +112,9 @@ def validate_dataset(step, paths):
         raise ValueError('Dimensions de M invalides')
     if V.shape != (len(keys), len(station_ids)):
         raise ValueError('Dimensions de V invalides')
-    if not np.array_equal(keys[origin_indices], origin_keys):
-        raise ValueError('Les indices d’origine ne correspondent pas aux clés')
-    if not np.array_equal(keys[destination_indices], destination_keys):
-        raise ValueError('Les indices de destination ne correspondent pas aux clés')
-    if full.shape != (len(origin_keys), len(destination_keys)):
+    if not np.array_equal(keys[routable_indices], routable_keys):
+        raise ValueError('Les indices ne correspondent pas aux clés')
+    if full.shape != (len(routable_keys), len(routable_keys)):
         raise ValueError('Dimensions de full.npy invalides')
     if full.dtype != np.uint16:
         raise TypeError(f'full.npy doit être en uint16, reçu {full.dtype}')
@@ -230,15 +125,13 @@ def validate_dataset(step, paths):
             f'full_modes.npy doit être en uint8, reçu {modes.dtype}')
     if int(modes.max()) > 2:
         raise ValueError('full_modes.npy doit contenir uniquement 0, 1 ou 2')
-    if count.shape != (len(origin_keys), 801):
+    if count.shape != (len(routable_keys), 801):
         raise ValueError('Dimensions de la matrice de comptage invalides')
 
-    lat_step = step / 111.195
-    lon_step = step / (
-        111.195 * math.cos(math.radians(48.584972694523586)))
+    lat_step, lon_step = osrm.grid_steps(step)
     corse = (
-        (destination_keys[:, 0] * lat_step < 43.1)
-        & (destination_keys[:, 1] * lon_step > 8.4)
+        (routable_keys[:, 0] * lat_step < 43.1)
+        & (routable_keys[:, 1] * lon_step > 8.4)
     )
     row = np.asarray(full[0])
     expected = int(np.count_nonzero(row[~corse] <= 240))
@@ -252,32 +145,18 @@ def validate_dataset(step, paths):
     return {
         'stations': len(station_ids),
         'cells': len(keys),
-        'routable_cells': len(origin_keys),
+        'routable_cells': len(routable_keys),
         'count_at_240': expected,
     }
 
 
-def sha256(path):
-    digest = hashlib.sha256()
-    with path.open('rb') as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def write_manifest(step, paths, summary):
-    direct = paths['work'] / 'direct.npy'
-    if not direct.exists():
-        direct = paths['work'] / 'direct.npz'
-    files = {}
-    for path in (
-            paths['transit'], paths['access'], paths['index'],
-            paths['full'], paths['modes'], direct):
-        if path.is_file():
-            files[str(path.relative_to(paths['dataset']))] = {
-                'bytes': path.stat().st_size,
-                'sha256': sha256(path),
-            }
+    # cheap file sizes help inspect the dataset without rereading it
+    files = {
+        str(path.relative_to(paths['dataset'])): {'bytes': path.stat().st_size}
+        for path in (paths['transit'], paths['access'], paths['index'], paths['full'], paths['modes'])
+        if path.is_file()
+    }
     manifest = {
         'format_version': DATASET_FORMAT_VERSION,
         'dataset_id': f'france-{step:g}km',
@@ -286,7 +165,7 @@ def write_manifest(step, paths, summary):
         'grid': {'step_km': step, **summary},
         'routing': {
             'duration_unit': 'minutes',
-            'inaccessible_value': INF16,
+            'inaccessible_value': 65535, # error value
             'direct_included': True,
             'mode_values': {'car_only': 0, 'train': 1, 'equivalent': 2},
             'mode_equivalent_below_minutes': 5,
@@ -303,11 +182,8 @@ def write_manifest(step, paths, summary):
 
 
 def cleanup_work(paths):
-    for name in ('direct.progress', 'direct.partial.npy'):
-        try:
-            (paths['work'] / name).unlink()
-        except FileNotFoundError:
-            pass
+    for name in ('direct.npy', 'direct.progress', 'direct.partial.npy', 'osrm.log'):
+        (paths['work'] / name).unlink(missing_ok=True)
 
 
 def dataset_format_version(paths):
@@ -325,11 +201,7 @@ def pending_stages(paths):
         stages.append('transit')
     if not paths['access'].is_file():
         stages.append('roads')
-    direct_exists = (
-        (paths['work'] / 'direct.npy').is_file()
-        or (paths['work'] / 'direct.npz').is_file()
-    )
-    if not direct_exists:
+    if not (paths['work'] / 'direct.npy').is_file():
         stages.append('direct')
     if (
             stages
@@ -346,15 +218,9 @@ def main():
     parser.add_argument('pas', type=float, help='pas de grille en km, par exemple 5')
     parser.add_argument('--serve', action='store_true',
                         help='démarrer la carte web après validation')
-    parser.add_argument('--validate-only', action='store_true',
-                        help='valider un dataset existant sans rien recalculer')
     parser.add_argument('--osrm-base', type=Path,
                         help='base OSRM sans extension .osrm')
-    parser.add_argument('--clean-logs', action='store_true',
-                        help='supprimer les logs OSRM, Redis et Addok après arrêt')
     args = parser.parse_args()
-    if args.validate_only and args.serve:
-        parser.error('--validate-only et --serve sont incompatibles')
     paths = osrm.dataset_paths(args.pas)
     validate_inputs(args.pas, paths)
 
@@ -367,66 +233,42 @@ def main():
     env = os.environ.copy()
     env['OSRM_URL'] = os.environ.get('OSRM_URL', DEFAULT_OSRM_URL).rstrip('/')
     env['ISOCHRONE_DATASET'] = str(paths['dataset'])
-    env['ISOCHRONE_CLEAN_LOGS'] = '1' if args.clean_logs else '0'
     env['PYTHONUNBUFFERED'] = '1'
     try:
-        if complete:
-            summary = validate_dataset(args.pas, paths)
-            cleanup_work(paths)
-            write_manifest(args.pas, paths, summary)
-            print('DATASET_COMPLET', paths['dataset'])
-            print('VALIDATION', summary)
-        elif args.validate_only:
-            raise FileNotFoundError('Le dataset n’est pas complet')
-        else:
+        if not complete:
             stages = pending_stages(paths)
-            progress = StageProgress(stages)
             osrm_base = None
             osrm_log = paths['work'] / 'osrm.log'
-            try:
-                if 'transit' in stages:
-                    run_stage('transit', [
-                        GENERAL / 'trainTransit.py', 'matrix', '--all',
-                        '--output', paths['transit'],
-                    ], env, progress)
-                if 'roads' in stages:
+            if 'transit' in stages:
+                run_stage('transit', [
+                    GENERAL / 'trainTransit.py', 'matrix', '--output', paths['transit'],
+                ], env)
+            if 'roads' in stages:
+                osrm_base = osrm.find_base(args.osrm_base)
+                osrm_process = run_osrm_stage(
+                    'roads', [
+                        GENERAL / 'buildDataset.py', 'roads',
+                        '--pas', args.pas,
+                    ], env, osrm_process, env['OSRM_URL'], osrm_base, osrm_log)
+            if 'direct' in stages:
+                if osrm_base is None:
                     osrm_base = osrm.find_base(args.osrm_base)
-                    osrm_process = run_osrm_stage(
-                        'roads', [
-                            GENERAL / 'buildDataset.py', 'roads',
-                            '--pas', args.pas,
-                            '--output', paths['access'],
-                        ], env, progress, osrm_process,
-                        env['OSRM_URL'], osrm_base, osrm_log)
-                direct = paths['work'] / 'direct.npy'
-                if 'direct' in stages:
-                    if osrm_base is None:
-                        osrm_base = osrm.find_base(args.osrm_base)
-                    osrm_process = run_osrm_stage(
-                        'direct', [
-                            GENERAL / 'buildDataset.py', 'direct',
-                            '--pas', args.pas,
-                            '--access', paths['access'],
-                        ], env, progress, osrm_process,
-                        env['OSRM_URL'], osrm_base, osrm_log)
-                elif not direct.exists():
-                    direct = paths['work'] / 'direct.npz'
-                if 'full' in stages:
-                    run_stage('full', [
-                        GENERAL / 'buildDataset.py', 'full',
-                        '--pas', args.pas, '--access', paths['access'],
-                        '--transit', paths['transit'], '--direct', direct,
-                        '--output', paths['full'], '--modes', paths['modes'],
-                        '--index', paths['index'],
-                        '--force',
-                    ], env, progress)
-            finally:
-                progress.close()
-            summary = validate_dataset(args.pas, paths)
-            cleanup_work(paths)
-            write_manifest(args.pas, paths, summary)
-            print('DATASET_COMPLET', paths['dataset'])
-            print('VALIDATION', summary)
+                osrm_process = run_osrm_stage(
+                    'direct', [
+                        GENERAL / 'buildDataset.py', 'direct',
+                        '--pas', args.pas,
+                    ], env, osrm_process, env['OSRM_URL'], osrm_base, osrm_log)
+            if 'full' in stages:
+                run_stage('full', [
+                    GENERAL / 'buildDataset.py', 'full',
+                    '--pas', args.pas,
+                ], env)
+
+        summary = validate_dataset(args.pas, paths)
+        cleanup_work(paths)
+        write_manifest(args.pas, paths, summary)
+        print('DATASET_COMPLET', paths['dataset'])
+        print('VALIDATION', summary)
 
         if args.serve:
             if osrm_process is None:
@@ -436,9 +278,7 @@ def main():
                     osrm_log)
             run_stage('serve', [GENERAL / 'server.py'], env)
     finally:
-        osrm.stop(
-            osrm_process,
-            log_path=osrm_log if args.clean_logs else None)
+        osrm.stop(osrm_process, log_path=osrm_log)
 
 
 if __name__ == '__main__':

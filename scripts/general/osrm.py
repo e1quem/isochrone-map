@@ -1,28 +1,39 @@
-"""Small shared client for the local OSRM service."""
-import http.client
-import json
-import os
-import shutil
+from urllib.parse import quote, urlparse, urlsplit
+from pathlib import Path
+import urllib.request
+import numpy as np
 import subprocess
 import threading
+import http.client
+import shutil
+import json
 import time
-import urllib.request
-from pathlib import Path
-from urllib.parse import quote
-from urllib.parse import urlparse
-from urllib.parse import urlsplit
-
-import numpy as np
+import math
+import os
 
 URL = os.environ.get('OSRM_URL', 'http://localhost:5010').rstrip('/')
 ROOT = Path(__file__).resolve().parent.parent.parent
 RETRY_WAITS = (2, 5, 10)
+FRANCE = (41.3, 51.1, -5.2, 9.6)
+FRANCE_LAT_REF = 48.584972694523586
+KM_PER_DEGREE = 111.195
+EARTH_RADIUS_KM = 6371.0088
 _CONNECTIONS = threading.local()
 
 
 def _verbose():
     return os.environ.get('ISOCHRONE_DEBUG', '1') != '0'
 
+def haversine_km(lat1, lon1, lat2, lon2, radius=EARTH_RADIUS_KM):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * radius * math.asin(min(1.0, math.sqrt(a)))
+
+def grid_steps(step, lat=FRANCE_LAT_REF):
+    return (
+        step / KM_PER_DEGREE,
+        step / (KM_PER_DEGREE * math.cos(math.radians(lat))))
 
 def dataset_paths(step=5):
     dataset = ROOT / 'data' / f'france-{step:g}km'
@@ -34,9 +45,7 @@ def dataset_paths(step=5):
         'modes': dataset / 'full_modes.npy',
         'index': dataset / 'index.npz',
         'manifest': dataset / 'manifest.json',
-        'work': dataset / '.work',
-    }
-
+        'work': dataset / '.work'}
 
 def ready(url=URL, timeout=2):
     try:
@@ -47,8 +56,7 @@ def ready(url=URL, timeout=2):
     except Exception:
         return False
 
-
-def find_base(explicit=None):
+def find_base(explicit):
     if explicit:
         base = Path(explicit)
         if base.suffix == '.mldgr':
@@ -56,25 +64,64 @@ def find_base(explicit=None):
         if not Path(f'{base}.mldgr').is_file():
             raise FileNotFoundError(f'Fichiers OSRM MLD absents pour {base}')
         return base
+
+    return _latest_mld(
+        ROOT / 'data' / 'osrm',
+        'Aucun fichier .osrm.mldgr dans data/osrm')
+
+
+def _latest_mld(directory, message):
     candidates = sorted(
-        (ROOT / 'data' / 'osrm').rglob('*.osrm.mldgr'),
+        directory.rglob('*.osrm.mldgr'),
         key=lambda path: path.stat().st_mtime,
-        reverse=True,
-    )
+        reverse=True)
     if not candidates:
-        raise FileNotFoundError('Aucun fichier .osrm.mldgr dans data/osrm')
+        raise FileNotFoundError(message)
     return candidates[0].with_suffix('')
 
 
 def profile_base(profile):
-    candidates = sorted(
-        (ROOT / 'data' / 'osrm' / profile).glob('*.osrm.mldgr'),
-        key=lambda path: path.stat().st_mtime,
-        reverse=True,
-    )
-    if not candidates:
-        raise FileNotFoundError(f'Aucun fichier .mldgr pour le profil {profile}')
-    return candidates[0].with_suffix('')
+    return _latest_mld(
+        ROOT / 'data' / 'osrm' / profile,
+        f'Aucun fichier .mldgr pour le profil {profile}')
+
+def start_process(label, command, ready, log_path, timeout, interval,
+                  new_session=False):
+    log_path = Path(log_path)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open('a', encoding='utf-8') as log:
+        process = subprocess.Popen(
+            command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=new_session)
+    deadline = time.monotonic() + timeout
+    try:
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                detail = log_path.read_text(encoding='utf-8')[-2000:]
+                raise RuntimeError(
+                    f'{label} s’est arrêté avec {process.returncode}:\n{detail}')
+            if ready():
+                return process
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        stop_process(process)
+        raise
+    stop_process(process)
+    raise TimeoutError(f'{label} ne répond pas après {timeout}s; voir {log_path}')
+
+
+def stop_process(process, timeout=15):
+    if process is None or process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=timeout)
+    except KeyboardInterrupt:
+        process.kill()
+        process.wait()
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
 
 def start(url, base, log_path, timeout=180):
@@ -98,53 +145,22 @@ def start(url, base, log_path, timeout=180):
         '--max-table-size', '10000',
         str(base),
     ]
-    log_path = Path(log_path)
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    with log_path.open('a', encoding='utf-8') as log:
-        process = subprocess.Popen(
-            command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
-            start_new_session=True)
+    process = start_process(
+        'OSRM', command, lambda: ready(url), log_path, timeout, 1, True)
     if _verbose():
-        print('OSRM démarré pid', process.pid, 'log', log_path, flush=True)
-    deadline = time.monotonic() + timeout
-    try:
-        while time.monotonic() < deadline:
-            if process.poll() is not None:
-                detail = log_path.read_text(encoding='utf-8')[-2000:]
-                raise RuntimeError(
-                    f'OSRM s’est arrêté avec {process.returncode}:\n{detail}')
-            if ready(url):
-                return process
-            time.sleep(1)
-    except KeyboardInterrupt:
-        stop(process, quiet=True)
-        raise
-    process.terminate()
-    raise TimeoutError(f'OSRM ne répond pas après {timeout}s; voir {log_path}')
+        print('OSRM pid', process.pid, 'log', log_path, flush=True)
+    return process
 
 
 def remove_log(log_path):
-    try:
-        Path(log_path).unlink()
-    except FileNotFoundError:
-        pass
+    Path(log_path).unlink(missing_ok=True)
 
 
 def stop(process, quiet=False, log_path=None):
     try:
-        if process is None or process.poll() is not None:
-            return
-        if _verbose() and not quiet:
+        if process is not None and process.poll() is None and _verbose() and not quiet:
             print('Arrêt OSRM', process.pid, flush=True)
-        process.terminate()
-        try:
-            process.wait(timeout=15)
-        except KeyboardInterrupt:
-            process.kill()
-            process.wait()
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
+        stop_process(process)
     finally:
         if log_path is not None:
             remove_log(log_path)
@@ -214,7 +230,7 @@ def request_json(url, timeout, label, errors, validator=None):
     return None
 
 
-def nearest_distance(source, errors, url=URL):
+def nearest_distance(source, errors, url):
     point = quote(
         f'{source["lon"]:.6f},{source["lat"]:.6f}', safe=',.-')
 
@@ -246,12 +262,16 @@ def table_matrix(sources, destinations, errors, label, url=URL):
 
     def valid(payload):
         durations = payload.get('durations')
-        waypoints = payload.get('destinations')
+        source_waypoints = payload.get('sources')
+        destination_waypoints = payload.get('destinations')
         if (not isinstance(durations, list) or len(durations) != len(sources) or
                 any(not isinstance(row, list) or len(row) != len(destinations)
                     for row in durations) or
-                not isinstance(waypoints, list) or len(waypoints) != len(destinations)):
-            return 'table dimensions or destination waypoints are unexpected'
+                not isinstance(source_waypoints, list) or
+                len(source_waypoints) != len(sources) or
+                not isinstance(destination_waypoints, list) or
+                len(destination_waypoints) != len(destinations)):
+            return 'table dimensions or waypoints are unexpected'
         return None
 
     return request_json(request_url, 600, label, errors, valid)
@@ -297,5 +317,4 @@ def route_leg(start, end):
         'coords': [[lat, lon] for lon, lat in route['geometry']['coordinates']],
         'km': round(kilometers, 1),
         'min': round(minutes, 1),
-        'kmh': round(kilometers / minutes * 60) if minutes else 0,
-    }
+        'kmh': round(kilometers / minutes * 60) if minutes else 0}

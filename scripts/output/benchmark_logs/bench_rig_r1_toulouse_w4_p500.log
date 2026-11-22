@@ -1,0 +1,264 @@
+OSRM réutilisé http://127.0.0.1:5012
+OSRM réutilisé http://127.0.0.1:5011
+ORIGIN bench_rig_r1_toulouse_w4_p500 43.6047 1.4442
+BUDGET 60
+STATIONS INPUT 3425
+STATIONS KEPT 100
+TIME 0.161
+JOUR 2027-01-11 lundi: services=9339, arrets_atteints=122, secondes=0.019
+JOUR 2027-01-12 mardi: services=9335, arrets_atteints=125, secondes=0.018
+JOUR 2027-01-13 mercredi: services=9346, arrets_atteints=125, secondes=0.018
+JOUR 2027-01-14 jeudi: services=9338, arrets_atteints=125, secondes=0.018
+JOUR 2027-01-15 vendredi: services=9529, arrets_atteints=127, secondes=0.019
+JOUR 2027-01-16 samedi: services=5713, arrets_atteints=123, secondes=0.009
+JOUR 2027-01-17 dimanche: services=4964, arrets_atteints=130, secondes=0.009
+OUTPUT /Users/eyquem/Desktop/IsochroneMap/data/temp/resultat_voiture_transports_bench_rig_r1_toulouse_w4_p500_1h_20270111-20270117.csv
+TIME 2.209
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=4 sources=38 destinations=112 secondes=0.649 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=3 sources=49 destinations=96 secondes=0.734 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=1 sources=51 destinations=176 secondes=0.998 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=2 sources=51 destinations=256 secondes=1.263 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=5 sources=41 destinations=128 secondes=0.764 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=6 sources=43 destinations=136 secondes=0.800 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=8 sources=45 destinations=24 secondes=0.417 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=7 sources=45 destinations=128 secondes=0.810 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=9 sources=52 destinations=102 secondes=0.821 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=13 sources=48 destinations=8 secondes=0.245 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=12 sources=52 destinations=212 secondes=1.215 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=14 sources=40 destinations=33 secondes=0.582 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=10 sources=53 destinations=327 secondes=1.584 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=11 sources=52 destinations=352 secondes=1.662 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=15 sources=41 destinations=266 secondes=1.221 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=16 sources=45 destinations=364 secondes=1.563 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=17 sources=47 destinations=368 secondes=1.647 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=18 sources=48 destinations=391 secondes=1.731 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=21 sources=52 destinations=99 secondes=0.832 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=19 sources=47 destinations=368 secondes=1.654 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=22 sources=57 destinations=132 secondes=1.043 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=20 sources=52 destinations=322 secondes=1.617 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=23 sources=57 destinations=248 secondes=1.442 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=24 sources=57 destinations=368 secondes=1.846 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=25 sources=56 destinations=368 secondes=1.878 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=26 sources=56 destinations=368 secondes=1.877 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=28 sources=51 destinations=126 secondes=0.919 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=27 sources=53 destinations=338 secondes=1.681 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=31 sources=39 destinations=11 secondes=0.254 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=29 sources=50 destinations=176 secondes=1.072 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=30 sources=48 destinations=176 secondes=1.041 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=32 sources=40 destinations=57 secondes=0.557 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=33 sources=46 destinations=304 secondes=1.522 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=34 sources=48 destinations=346 secondes=1.692 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=35 sources=48 destinations=352 secondes=1.683 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=36 sources=50 destinations=374 secondes=1.797 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=37 sources=51 destinations=352 secondes=1.752 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=38 sources=54 destinations=352 secondes=1.820 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=39 sources=55 destinations=352 secondes=1.818 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=40 sources=59 destinations=352 secondes=1.875 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=41 sources=59 destinations=352 secondes=1.914 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=42 sources=59 destinations=352 secondes=1.913 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=43 sources=59 destinations=352 secondes=1.892 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=44 sources=57 destinations=352 secondes=1.865 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=45 sources=55 destinations=352 secondes=1.763 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=47 sources=51 destinations=352 secondes=1.709 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=46 sources=54 destinations=374 secondes=1.837 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=48 sources=49 destinations=352 secondes=1.673 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=52 sources=32 destinations=104 secondes=0.380 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=51 sources=35 destinations=226 secondes=0.827 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=49 sources=45 destinations=352 secondes=1.632 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=50 sources=41 destinations=352 secondes=1.553 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=53 sources=49 destinations=264 secondes=1.437 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=54 sources=49 destinations=352 secondes=1.734 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=55 sources=52 destinations=374 secondes=1.818 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=56 sources=54 destinations=352 secondes=1.785 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=57 sources=57 destinations=352 secondes=1.842 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=58 sources=58 destinations=352 secondes=1.907 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=59 sources=60 destinations=352 secondes=1.922 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=60 sources=59 destinations=352 secondes=1.914 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=61 sources=60 destinations=352 secondes=1.930 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=62 sources=60 destinations=352 secondes=1.939 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=63 sources=58 destinations=352 secondes=1.913 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=64 sources=58 destinations=352 secondes=1.909 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=65 sources=55 destinations=374 secondes=1.938 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=66 sources=53 destinations=352 secondes=1.838 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=67 sources=51 destinations=352 secondes=1.809 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=68 sources=46 destinations=352 secondes=1.703 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=71 sources=35 destinations=144 secondes=0.524 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=69 sources=41 destinations=352 secondes=1.610 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=70 sources=38 destinations=340 secondes=1.504 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=72 sources=49 destinations=253 secondes=1.423 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=73 sources=51 destinations=352 secondes=1.781 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=74 sources=52 destinations=374 secondes=1.844 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=75 sources=54 destinations=352 secondes=1.816 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=76 sources=57 destinations=352 secondes=1.882 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=77 sources=59 destinations=352 secondes=1.952 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=78 sources=59 destinations=352 secondes=1.986 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=79 sources=58 destinations=352 secondes=2.024 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=80 sources=58 destinations=352 secondes=2.093 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=81 sources=59 destinations=352 secondes=2.188 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=82 sources=58 destinations=352 secondes=2.143 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=83 sources=57 destinations=352 secondes=2.158 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=84 sources=57 destinations=374 secondes=2.211 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=87 sources=49 destinations=207 secondes=1.356 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=85 sources=55 destinations=352 secondes=2.025 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=88 sources=43 destinations=80 secondes=0.768 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=86 sources=51 destinations=352 secondes=1.953 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=89 sources=40 destinations=65 secondes=0.671 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=90 sources=48 destinations=171 secondes=1.190 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=91 sources=50 destinations=346 secondes=1.901 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=92 sources=53 destinations=352 secondes=1.989 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=93 sources=55 destinations=374 secondes=2.112 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=94 sources=56 destinations=352 secondes=2.065 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=95 sources=57 destinations=352 secondes=2.074 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=96 sources=59 destinations=352 secondes=2.093 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=97 sources=60 destinations=352 secondes=2.160 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=98 sources=59 destinations=352 secondes=2.160 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=99 sources=59 destinations=352 secondes=2.170 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=100 sources=58 destinations=352 secondes=2.139 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=101 sources=58 destinations=352 secondes=2.113 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=102 sources=58 destinations=352 secondes=2.116 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=106 sources=48 destinations=3 secondes=0.192 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=105 sources=52 destinations=162 secondes=1.213 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=107 sources=41 destinations=28 secondes=0.543 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=104 sources=55 destinations=352 secondes=2.040 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=103 sources=58 destinations=374 secondes=2.201 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=108 sources=47 destinations=221 secondes=1.297 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=109 sources=51 destinations=368 secondes=1.911 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=110 sources=53 destinations=368 secondes=1.950 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=111 sources=58 destinations=391 secondes=2.152 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=112 sources=62 destinations=368 secondes=2.096 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=113 sources=62 destinations=368 secondes=2.032 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=114 sources=63 destinations=368 secondes=2.083 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=115 sources=65 destinations=368 secondes=2.153 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=116 sources=64 destinations=368 secondes=2.194 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=117 sources=62 destinations=368 secondes=2.117 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=118 sources=60 destinations=368 secondes=2.067 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=119 sources=58 destinations=368 secondes=2.110 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=120 sources=58 destinations=368 secondes=2.121 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=124 sources=48 destinations=12 secondes=0.322 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=123 sources=51 destinations=258 secondes=1.510 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=122 sources=55 destinations=368 secondes=2.006 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=121 sources=57 destinations=391 secondes=2.153 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=125 sources=43 destinations=308 secondes=1.464 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=126 sources=47 destinations=352 secondes=1.672 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=127 sources=52 destinations=352 secondes=1.776 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=128 sources=58 destinations=352 secondes=1.898 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=129 sources=62 destinations=374 secondes=2.053 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=130 sources=64 destinations=352 secondes=2.007 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=131 sources=63 destinations=352 secondes=1.944 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=132 sources=62 destinations=352 secondes=1.925 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=133 sources=62 destinations=352 secondes=1.950 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=134 sources=62 destinations=352 secondes=1.950 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=135 sources=62 destinations=352 secondes=1.923 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=136 sources=62 destinations=352 secondes=1.905 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=137 sources=61 destinations=352 secondes=1.950 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=138 sources=60 destinations=352 secondes=1.952 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=140 sources=55 destinations=352 secondes=1.869 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=139 sources=58 destinations=374 secondes=2.004 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=142 sources=51 destinations=22 secondes=0.428 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=143 sources=43 destinations=224 secondes=1.180 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=144 sources=45 destinations=256 secondes=1.325 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=141 sources=52 destinations=352 secondes=1.754 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=145 sources=55 destinations=274 secondes=1.559 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=146 sources=61 destinations=352 secondes=1.949 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=148 sources=65 destinations=352 secondes=2.007 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=147 sources=63 destinations=374 secondes=2.065 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=149 sources=62 destinations=352 secondes=1.968 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=150 sources=63 destinations=352 secondes=1.996 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=151 sources=64 destinations=352 secondes=1.962 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=152 sources=65 destinations=352 secondes=1.984 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=153 sources=64 destinations=352 secondes=2.004 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=154 sources=64 destinations=352 secondes=1.968 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=155 sources=63 destinations=352 secondes=1.988 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=156 sources=62 destinations=352 secondes=2.009 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=157 sources=61 destinations=374 secondes=2.082 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=161 sources=46 destinations=42 secondes=0.798 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=160 sources=50 destinations=222 secondes=1.346 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=158 sources=55 destinations=352 secondes=1.913 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=162 sources=54 destinations=15 secondes=0.383 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=159 sources=53 destinations=352 secondes=1.864 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=163 sources=62 destinations=216 secondes=1.547 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=165 sources=66 destinations=352 secondes=2.108 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=164 sources=66 destinations=374 secondes=2.193 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=166 sources=65 destinations=352 secondes=2.086 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=167 sources=65 destinations=352 secondes=2.099 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=168 sources=63 destinations=352 secondes=2.037 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=169 sources=64 destinations=352 secondes=2.041 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=170 sources=64 destinations=352 secondes=2.040 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=171 sources=63 destinations=352 secondes=2.021 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=172 sources=64 destinations=352 secondes=2.068 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=173 sources=62 destinations=352 secondes=2.051 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=174 sources=59 destinations=374 secondes=2.061 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=175 sources=55 destinations=352 secondes=1.926 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=178 sources=46 destinations=226 secondes=1.286 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=179 sources=42 destinations=16 secondes=0.361 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=177 sources=48 destinations=352 secondes=1.783 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=176 sources=50 destinations=352 secondes=1.821 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=180 sources=51 destinations=294 secondes=1.591 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=181 sources=58 destinations=352 secondes=1.935 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=182 sources=62 destinations=391 secondes=2.144 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=183 sources=64 destinations=368 secondes=2.144 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=184 sources=63 destinations=368 secondes=2.129 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=185 sources=63 destinations=368 secondes=2.110 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=186 sources=63 destinations=368 secondes=2.112 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=187 sources=64 destinations=368 secondes=2.111 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=188 sources=64 destinations=368 secondes=2.122 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=189 sources=63 destinations=368 secondes=2.086 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=191 sources=59 destinations=368 secondes=2.052 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=190 sources=63 destinations=368 secondes=2.106 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=192 sources=56 destinations=391 secondes=2.071 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=193 sources=52 destinations=368 secondes=1.912 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=195 sources=46 destinations=368 secondes=1.810 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=194 sources=49 destinations=368 secondes=1.866 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=197 sources=41 destinations=46 secondes=0.556 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=196 sources=44 destinations=368 secondes=1.758 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=198 sources=50 destinations=308 secondes=1.634 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=199 sources=53 destinations=352 secondes=1.855 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=200 sources=57 destinations=374 secondes=1.997 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=201 sources=59 destinations=352 secondes=2.036 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=202 sources=60 destinations=352 secondes=2.061 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=203 sources=61 destinations=352 secondes=2.061 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=204 sources=60 destinations=352 secondes=2.060 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=205 sources=60 destinations=352 secondes=2.099 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=206 sources=59 destinations=352 secondes=2.059 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=207 sources=60 destinations=352 secondes=2.087 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=208 sources=62 destinations=322 secondes=1.985 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=209 sources=58 destinations=304 secondes=1.835 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=212 sources=46 destinations=144 secondes=1.023 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=211 sources=49 destinations=254 secondes=1.474 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=210 sources=56 destinations=323 secondes=1.835 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=213 sources=44 destinations=108 secondes=0.855 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=214 sources=48 destinations=252 secondes=1.448 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=215 sources=50 destinations=288 secondes=1.633 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=216 sources=52 destinations=362 secondes=1.911 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=217 sources=53 destinations=352 secondes=1.844 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=218 sources=56 destinations=352 secondes=1.912 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=219 sources=57 destinations=352 secondes=1.984 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=220 sources=60 destinations=352 secondes=2.037 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=221 sources=59 destinations=352 secondes=2.038 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=224 sources=56 destinations=42 secondes=0.837 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=222 sources=58 destinations=352 secondes=2.007 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=225 sources=48 destinations=100 secondes=0.893 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=223 sources=58 destinations=277 secondes=1.699 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=228 sources=54 destinations=80 secondes=0.827 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=229 sources=54 destinations=80 secondes=0.830 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=226 sources=51 destinations=240 secondes=1.411 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=227 sources=52 destinations=220 secondes=1.332 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=230 sources=54 destinations=80 secondes=0.780 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=231 sources=54 destinations=80 secondes=0.763 ok=True
+BLOC_REQUETE bloc=1 etape=fin-voiture paquet=232 sources=52 destinations=55 secondes=0.647 ok=True
+BLOC_REQUETE bloc=1 etape=fin-pied paquet=1 sources=4 destinations=8 secondes=0.085 ok=True
+ESTIMATION_PIETON contour_sources=3478 destinations=3803
+BLOC 1/1 sources=103 sources_sur_route=103 destinations_grossieres=632 destinations_fines=69240 duree_table_totale=388.127s status=complete
+TEMP_REMOVED /Users/eyquem/Desktop/IsochroneMap/data/temp/stationsbench_rig_r1_toulouse_w4_p500_1h.csv
+TEMP_REMOVED /Users/eyquem/Desktop/IsochroneMap/data/temp/stationsbench_rig_r1_toulouse_w4_p500_1h.csv.meta.json
+TEMP_REMOVED /Users/eyquem/Desktop/IsochroneMap/data/temp/resultat_voiture_transports_bench_rig_r1_toulouse_w4_p500_1h_20270111-20270117.csv
+TEMP_REMOVED /Users/eyquem/Desktop/IsochroneMap/data/temp/resultat_voiture_transports_bench_rig_r1_toulouse_w4_p500_1h_20270111-20270117.csv.meta.json
+TEMP_REMOVED /Users/eyquem/Desktop/IsochroneMap/data/temp/grille_resultat_bench_rig_r1_toulouse_w4_p500_1h_0.5km.csv
+TEMP_REMOVED /Users/eyquem/Desktop/IsochroneMap/data/temp/checkpoint_bench_rig_r1_toulouse_w4_p500_1h_0.5km.json
+BLOCKS_TOTAL 1 BLOCKS_RETRAITES 1
+BLOCKS_INCOMPLETS 0
+ERROR_COUNT 0
+KEPT_POINTS 45265
+SECONDS 103.555
+OUTPUT_HTML /Users/eyquem/Desktop/IsochroneMap/scripts/output/MAP_bench_rig_r1_toulouse_w4_p500_1h_0.5km.html
+TEMP_INTERMEDIATES_CLEANED True

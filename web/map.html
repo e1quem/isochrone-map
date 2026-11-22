@@ -118,7 +118,7 @@ let averageData = null;
 let marker = null, destMarker = null;
 let rowData = null, rowModes = null, cols = 0, dataOffset = 0;
 let modesDataOffset = null;
-let oMap = new Map(), dMap = new Map();
+let cellMap = new Map();
 let origin = null, destPt = null;
 let drawToken = 0, routeToken = 0;
 
@@ -205,15 +205,14 @@ async function load() {
   }
   const k = await (await fetch('/api/index')).json();
   const corse = p => p[0] * LS < 43.1 && p[1] * LO > 8.4;
-  k.o.forEach((p, n) => { if (!corse(p)) oMap.set(p[0] + ',' + p[1], n); });
-  k.d.forEach((p, n) => { if (!corse(p)) dMap.set(p[0] + ',' + p[1], n); });
+  k.k.forEach((p, n) => { if (!corse(p)) cellMap.set(p[0] + ',' + p[1], n); });
 }
 
 function snap(lat, lon) {
   const i0 = Math.round(lat / LS), j0 = Math.round(lon / LO);
   let best = null, bd = Infinity;
   for (let di = -3; di <= 3; di++) for (let dj = -3; dj <= 3; dj++) {
-    const r = oMap.get((i0 + di) + ',' + (j0 + dj));
+    const r = cellMap.get((i0 + di) + ',' + (j0 + dj));
     if (r === undefined) continue;
     const d = di * di + dj * dj;
     if (d < bd) { bd = d; best = [r, i0 + di, j0 + dj]; }
@@ -257,7 +256,7 @@ function paintModes() {
   layer.clearLayers();
   map.removeLayer(layer);
   if (!rowModes) return;
-  paintCells(modeLayer, dMap, ([key, c]) => {
+  paintCells(modeLayer, cellMap, ([key, c]) => {
     const mode = rowModes[c];
     if (mode !== 0 && mode !== 1 && mode !== 2) return null;
     const [i, j] = key.split(',').map(Number);
@@ -279,7 +278,7 @@ function paint() {
   }
   const raw = document.getElementById('maxd').value.trim();
   const limit = raw === '' ? Infinity : +raw;
-  paintCells(layer, dMap, ([key, c]) => {
+  paintCells(layer, cellMap, ([key, c]) => {
     const v = rowData[c];
     const [i, j] = key.split(',').map(Number);
     let col, op = 0.65;
@@ -359,7 +358,7 @@ async function showDest() {
   if (destMarker) map.removeLayer(destMarker);
   destMarker = L.marker([destPt.lat, destPt.lon]).addTo(map);
   if (!rowData) { status.textContent = 'Destination placée. Choisis un départ.'; return; }
-  const c = dMap.get(Math.round(destPt.lat / LS) + ',' + Math.round(destPt.lon / LO));
+  const c = cellMap.get(Math.round(destPt.lat / LS) + ',' + Math.round(destPt.lon / LO));
   const v = c === undefined ? undefined : rowData[c];
   if (v === undefined || v === 65535) {
     status.textContent = 'Destination hors de la grille accessible.';
@@ -513,7 +512,7 @@ map.on('mousemove', e => {
   const key = Math.round(e.latlng.lat / LS) + ',' + Math.round(e.latlng.lng / LO);
   let v;
   if (modeMode) {
-    const c = dMap.get(key);
+    const c = cellMap.get(key);
     if (!rowModes || c === undefined) { tip.style.display = 'none'; return; }
     v = rowModes[c];
     tip.textContent = v === 0 ? 'Voiture' : v === 1 ? 'Voiture & train' :
@@ -523,7 +522,7 @@ map.on('mousemove', e => {
     if (v === undefined) { tip.style.display = 'none'; return; }
     tip.textContent = v < 0 ? 'données insuffisantes' : fmt(v);
   } else {
-    const c = dMap.get(key);
+    const c = cellMap.get(key);
     if (c === undefined) { tip.style.display = 'none'; return; }
     v = rowData[c];
     tip.textContent = v === 65535 ? 'inaccessible' : fmt(v);

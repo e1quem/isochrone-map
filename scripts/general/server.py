@@ -1,37 +1,27 @@
-#!/usr/bin/env python3
-"""Serve the precomputed France map and its interactive APIs."""
-import argparse
-import json
-import math
-import os
-import re
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+from pathlib import Path
+import urllib.request
+import numpy as np
 import shutil
 import socket
-import subprocess
+import json
 import sys
-import time
-import urllib.request
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-from urllib.parse import parse_qs, urlparse
-
-import numpy as np
+import os
+import re
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-from general import osrm
 from general import trainTransit as transit
+from general import osrm
 
-DATASET = Path(os.environ.get(
-    'ISOCHRONE_DATASET', osrm.dataset_paths()['dataset']))
-LS = 5 / 111.195
-LO = 5 / (111.195 * math.cos(math.radians(48.584972694523586)))
+DATASET = Path(os.environ.get('ISOCHRONE_DATASET', osrm.dataset_paths()['dataset']))
+LS, LO = osrm.grid_steps(5)
 LMAX = 800
 ADDOK_URL = os.environ.get('ADDOK_URL', 'http://127.0.0.1:7878').rstrip('/')
 ADDOK_CONFIG = ROOT / 'scripts' / 'general' / 'addok.conf'
-REDIS_CONFIG = Path(
-    os.environ.get('REDIS_CONFIG', '/opt/homebrew/etc/redis.conf'))
+REDIS_CONFIG = Path(os.environ.get('REDIS_CONFIG', '/opt/homebrew/etc/redis.conf'))
 REDIS_LOG = ROOT / 'data' / 'temp' / 'redis.log'
 ADDOK_LOG = ROOT / 'data' / 'temp' / 'addok.log'
 
@@ -43,20 +33,18 @@ with np.load(DATASET / 'access.npz') as data:
 with np.load(DATASET / 'transit.npz') as data:
     if [str(value) for value in data['ids']] != station_ids:
         raise ValueError('Les gares de transit.npz et access.npz diffèrent')
-    T = np.asarray(data['train'], dtype=np.float64)
+    T = np.asarray(data['train'], dtype=np.float32)
 with np.load(DATASET / 'index.npz') as data:
-    ORIGIN_KEYS = data['origin_keys']
-    DESTINATION_KEYS = data['destination_keys']
+    ORIGIN_KEYS = data['keys']
     COUNT = data['count']
 
 OK_ORIGIN = np.isfinite(V).any(axis=1)
 OK_DESTINATION = np.isfinite(M).any(axis=0)
 CORSE_ORIGIN = (
     (ORIGIN_KEYS[:, 0] * LS < 43.1)
-    & (ORIGIN_KEYS[:, 1] * LO > 8.4)
-)
+    & (ORIGIN_KEYS[:, 1] * LO > 8.4))
 INDEX_BODY = json.dumps(
-    {'o': ORIGIN_KEYS.tolist(), 'd': DESTINATION_KEYS.tolist()},
+    {'k': ORIGIN_KEYS.tolist()},
     separators=(',', ':'),
 ).encode()
 
@@ -74,11 +62,9 @@ def snap(mask, lat, lon):
         (KEYS[indices, 0] - i0) ** 2 + (KEYS[indices, 1] - j0) ** 2)
     return int(indices[nearest])
 
-
 def station_coordinate(station_id):
     station = station_info[station_id]
     return float(station['stop_lat']), float(station['stop_lon'])
-
 
 def redis_ready():
     try:
@@ -87,7 +73,6 @@ def redis_ready():
             return client.recv(32).startswith(b'+PONG')
     except OSError:
         return False
-
 
 def addok_ready():
     if not redis_ready():
@@ -121,68 +106,19 @@ def start_redis():
         raise FileNotFoundError('redis-server introuvable dans le PATH')
     if not REDIS_CONFIG.is_file():
         raise FileNotFoundError(f'Configuration Redis absente: {REDIS_CONFIG}')
-    log_path = REDIS_LOG
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    with log_path.open('a', encoding='utf-8') as log:
-        process = subprocess.Popen(
-            [executable, str(REDIS_CONFIG)],
-            cwd=ROOT,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-        )
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise RuntimeError(
-                f'Redis s’est arrêté avec {process.returncode}; voir {log_path}')
-        if redis_ready():
-            return process
-        time.sleep(0.2)
-    process.terminate()
-    raise TimeoutError(f'Redis ne répond pas; voir {log_path}')
-
-
-def stop_redis(process):
-    if process is None or process.poll() is not None:
-        return
-    process.terminate()
-    try:
-        process.wait(timeout=30)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
+    return osrm.start_process(
+        'Redis', [executable, str(REDIS_CONFIG)], redis_ready,
+        REDIS_LOG, 30, 0.2)
 
 
 def start_addok():
     if addok_ready():
         return None
-    log_path = ADDOK_LOG
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    with log_path.open('a', encoding='utf-8') as log:
-        process = subprocess.Popen(
-            [str(addok_executable()), '--config', str(ADDOK_CONFIG),
-             'serve', '--host', '127.0.0.1', '--port', '7878'],
-            cwd=ROOT,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-        )
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise RuntimeError(
-                f'Addok s’est arrêté avec {process.returncode}; voir {log_path}')
-        if addok_ready():
-            return process
-        time.sleep(0.5)
-    process.terminate()
-    raise TimeoutError(f'Addok ne répond pas; voir {log_path}')
-
-
-def stop_addok(process):
-    if process is None or process.poll() is not None:
-        return
-    process.terminate()
-    process.wait(timeout=5)
+    return osrm.start_process(
+        'Addok',
+        [str(addok_executable()), '--config', str(ADDOK_CONFIG),
+         'serve', '--host', '127.0.0.1', '--port', '7878'],
+        addok_ready, ADDOK_LOG, 30, 0.5)
 
 
 def addok_request(path, query):
@@ -194,11 +130,11 @@ def addok_request(path, query):
 def itinerary(origin_lat, origin_lon, destination_lat, destination_lon):
     origin = snap(OK_ORIGIN, origin_lat, origin_lon)
     destination = snap(OK_DESTINATION, destination_lat, destination_lon)
-    candidates = V[origin].astype(np.float64)[:, None] + T
+    candidates = V[origin].astype(np.float32)[:, None] + T
     best_start = np.argmin(candidates, axis=0)
     totals = (
         candidates[best_start, np.arange(len(station_ids))]
-        + M[:, destination].astype(np.float64)
+        + M[:, destination].astype(np.float32)
     )
     top = np.argsort(totals)[:60]
     end_stations = sorted(set(top.tolist()) | set(np.argsort(M[:, destination])[:15]))
@@ -388,12 +324,6 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument(
-        '--clean-logs', action='store_true',
-        default=os.environ.get('ISOCHRONE_CLEAN_LOGS') == '1',
-        help='supprimer les logs Redis et Addok après arrêt')
-    args = parser.parse_args()
     os.chdir(ROOT)
     redis_process = start_redis()
     try:
@@ -401,12 +331,11 @@ def main():
         try:
             ThreadingHTTPServer(('', 8000), Handler).serve_forever()
         finally:
-            stop_addok(addok_process)
+            osrm.stop_process(addok_process, 5)
     finally:
-        stop_redis(redis_process)
-        if args.clean_logs:
-            osrm.remove_log(REDIS_LOG)
-            osrm.remove_log(ADDOK_LOG)
+        osrm.stop_process(redis_process, 30)
+        osrm.remove_log(REDIS_LOG)
+        osrm.remove_log(ADDOK_LOG)
 
 
 if __name__ == '__main__':
