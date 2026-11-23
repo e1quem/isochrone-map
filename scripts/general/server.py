@@ -22,8 +22,13 @@ LMAX = 800
 ADDOK_URL = os.environ.get('ADDOK_URL', 'http://127.0.0.1:7878').rstrip('/')
 ADDOK_CONFIG = ROOT / 'scripts' / 'general' / 'addok.conf'
 REDIS_CONFIG = Path(os.environ.get('REDIS_CONFIG', '/opt/homebrew/etc/redis.conf'))
-REDIS_LOG = ROOT / 'data' / 'temp' / 'redis.log'
-ADDOK_LOG = ROOT / 'data' / 'temp' / 'addok.log'
+REDIS_HOST = '127.0.0.1'
+REDIS_PORT = int(os.environ.get('ISOCHRONE_REDIS_PORT', '6380'))
+RUN_ID = os.getpid()
+REDIS_LOG = ROOT / 'data' / 'temp' / f'redis-{RUN_ID}.log'
+ADDOK_LOG = ROOT / 'data' / 'temp' / f'addok-{RUN_ID}.log'
+DEBUG = os.environ.get('ISOCHRONE_DEBUG') == '1'
+
 
 with np.load(DATASET / 'access.npz') as data:
     V = data['V']
@@ -68,7 +73,7 @@ def station_coordinate(station_id):
 
 def redis_ready():
     try:
-        with socket.create_connection(('127.0.0.1', 6379), timeout=1) as client:
+        with socket.create_connection((REDIS_HOST, REDIS_PORT), timeout=1) as client:
             client.sendall(b'*1\r\n$4\r\nPING\r\n')
             return client.recv(32).startswith(b'+PONG')
     except OSError:
@@ -107,18 +112,24 @@ def start_redis():
     if not REDIS_CONFIG.is_file():
         raise FileNotFoundError(f'Configuration Redis absente: {REDIS_CONFIG}')
     return osrm.start_process(
-        'Redis', [executable, str(REDIS_CONFIG)], redis_ready,
-        REDIS_LOG, 30, 0.2)
+        'Redis', [
+            executable, str(REDIS_CONFIG),
+            '--bind', REDIS_HOST, '--port', str(REDIS_PORT),
+        ], redis_ready,
+        REDIS_LOG, 180, 0.5)
 
 
 def start_addok():
     if addok_ready():
         return None
+    env = os.environ.copy()
+    env['REDIS_HOST'] = REDIS_HOST
+    env['REDIS_PORT'] = str(REDIS_PORT)
     return osrm.start_process(
         'Addok',
         [str(addok_executable()), '--config', str(ADDOK_CONFIG),
          'serve', '--host', '127.0.0.1', '--port', '7878'],
-        addok_ready, ADDOK_LOG, 30, 0.5)
+        addok_ready, ADDOK_LOG, 30, 0.5, env=env)
 
 
 def addok_request(path, query):
@@ -216,6 +227,10 @@ def itinerary(origin_lat, origin_lon, destination_lat, destination_lon):
 
 
 class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        if DEBUG:
+            super().log_message(format, *args)
+
     def send_body(
             self, body, content_type='application/json; charset=utf-8',
             status=200):
@@ -325,14 +340,17 @@ class Handler(SimpleHTTPRequestHandler):
 
 def main():
     os.chdir(ROOT)
-    redis_process = start_redis()
+    redis_process = None
+    addok_process = None
     try:
+        redis_process = start_redis()
         addok_process = start_addok()
-        try:
-            ThreadingHTTPServer(('', 8000), Handler).serve_forever()
-        finally:
-            osrm.stop_process(addok_process, 5)
+        server = ThreadingHTTPServer(('', 8000), Handler)
+        if not DEBUG:
+            print('Serveur actif : http://localhost:8000/web/map.html', flush=True)
+        server.serve_forever()
     finally:
+        osrm.stop_process(addok_process, 5)
         osrm.stop_process(redis_process, 30)
         osrm.remove_log(REDIS_LOG)
         osrm.remove_log(ADDOK_LOG)

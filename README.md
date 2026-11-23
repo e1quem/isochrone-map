@@ -1,4 +1,4 @@
-# IsochroneMap
+# isochrone-map
 
 ## Dataset web compact
 
@@ -14,6 +14,34 @@ Le dataset pré-calculé est regroupé sous `data/france-5km/` :
 La matrice directe temporaire est supprimée après construction.
 Le serveur expose les clés via `/api/index` et la matrice finale via `/dataset/full.npy`.
 
+## Données OSM et OSRM
+
+Installer les outils externes :
+
+```bash
+# macOS
+brew install osmium-tool osrm-backend
+
+# Debian / Ubuntu
+sudo apt install osmium-tool osrm-backend
+```
+
+`data/build.py` tente cette installation automatiquement avec Homebrew ou APT
+si un outil manque.
+
+Construire les réseaux voiture et piéton, dans cet ordre :
+
+```bash
+python3 data/build.py
+```
+
+Le script télécharge le dernier extrait Geofabrik France s'il n'y a pas déjà
+un PBF France dans `data/osm`, crée les extraits `routes` et `ways` avec
+Osmium, puis construit `data/osrm/car` et `data/osrm/foot`. Il réutilise les
+étapes déjà terminées. Le profil `foot.lua` est versionné avec le projet et
+correspond à `osrm-backend` 26.10.0 ; construction et lancement doivent utiliser
+cette même version.
+
 ## Commandes
 
 Construction, validation et serveur en une commande :
@@ -21,7 +49,12 @@ Construction, validation et serveur en une commande :
 ```bash
 python3 scripts/mainGeneral.py 5
 python3 scripts/mainGeneral.py 5 --serve
+python3 scripts/mainGeneral.py 5 --debug
 ```
+
+Par défaut, chaque étape affiche une barre de progression. `--debug` affiche
+les journaux détaillés à la place des barres. En mode serveur, les requêtes HTTP
+ne sont affichées qu'avec `--debug`.
 
 Le serveur démarre Redis, Addok sur `127.0.0.1:7878` et la bibliothèque BAN
 `data/addok.db`; l'installation locale est dans `.addok-venv`.

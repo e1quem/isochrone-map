@@ -3,6 +3,7 @@ import numpy as np
 import subprocess
 import argparse
 import datetime
+from threading import Event, Thread
 import shutil
 import time
 import json
@@ -52,13 +53,66 @@ def validate_inputs(step, paths):
     paths['work'].mkdir(parents=True, exist_ok=True)
 
 
-def run_stage(label, arguments, env):
+def start_spinner(message):
+    stop = Event()
+
+    def animate():
+        frames = '|/-\\'
+        index = 0
+        while not stop.wait(0.1):
+            sys.stdout.write(f'\r{frames[index % len(frames)]} {message}')
+            sys.stdout.flush()
+            index += 1
+
+    thread = Thread(target=animate, daemon=True)
+    thread.start()
+    return stop, thread
+
+
+def stop_spinner(spinner):
+    if spinner is None:
+        return
+    stop, thread = spinner
+    stop.set()
+    thread.join()
+    sys.stdout.write('\r\033[K')
+    sys.stdout.flush()
+
+
+def run_stage(label, arguments, env, stage_label=None, wait_for=None):
     started = time.perf_counter()
     command = [sys.executable, '-u', *map(str, arguments)]
-    print(f'\n[{label}]', flush=True)
+    child_env = env.copy()
+    if stage_label:
+        child_env['ISOCHRONE_STAGE_LABEL'] = stage_label
+    if stage_label and env.get('ISOCHRONE_DEBUG') == '1':
+        print(f'\n{stage_label}', flush=True)
+    if wait_for and env.get('ISOCHRONE_DEBUG') != '1' and sys.stdout.isatty():
+        process = subprocess.Popen(
+            command, cwd=ROOT, env=child_env, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, bufsize=1)
+        spinner = start_spinner('Chargement du serveur...')
+        try:
+            for line in process.stdout:
+                line = line.rstrip()
+                if not line:
+                    continue
+                if line == wait_for:
+                    stop_spinner(spinner)
+                    spinner = None
+                elif spinner is not None:
+                    stop_spinner(spinner)
+                    spinner = None
+                print(line, flush=True)
+            return_code = process.wait()
+        finally:
+            stop_spinner(spinner)
+        if return_code:
+            raise subprocess.CalledProcessError(return_code, command)
+        return
     # child stages print their own progress
-    subprocess.run(command, cwd=ROOT, env=env, check=True)
-    print(f'[{label}] terminé en {time.perf_counter() - started:.1f}s', flush=True)
+    subprocess.run(command, cwd=ROOT, env=child_env, check=True)
+    #print(f'{stage_label or label} terminé en {time.perf_counter() - started:.1f}s', flush=True)
 
 
 def ensure_osrm(process, url, base, log_path):
@@ -68,17 +122,21 @@ def ensure_osrm(process, url, base, log_path):
     return osrm.start(url, base, log_path)
 
 
-def run_osrm_stage(label, arguments, env, process, url, base, log_path):
+def routing_base(explicit):
+    return osrm.find_base(explicit) if explicit else osrm.profile_base('car') # on utilise car parce que foot existe également
+
+
+def run_osrm_stage(label, arguments, env, process, url, base, log_path, stage_label=None):
     process = ensure_osrm(process, url, base, log_path)
     try:
-        run_stage(label, arguments, env)
+        run_stage(label, arguments, env, stage_label)
     except subprocess.CalledProcessError:
         if osrm.ready(url):
             raise
         print(f'[{label}] OSRM perdu, redémarrage et reprise', flush=True)
         process = ensure_osrm(process, url, base, log_path)
         # direct resumes from its checkpoint; roads restarts from scratch
-        run_stage(label, arguments, env)
+        run_stage(label, arguments, env, stage_label)
     return process
 
 
@@ -220,6 +278,8 @@ def main():
                         help='démarrer la carte web après validation')
     parser.add_argument('--osrm-base', type=Path,
                         help='base OSRM sans extension .osrm')
+    parser.add_argument('--debug', action='store_true',
+                        help='afficher les logs détaillés de chaque étape')
     args = parser.parse_args()
     paths = osrm.dataset_paths(args.pas)
     validate_inputs(args.pas, paths)
@@ -233,50 +293,61 @@ def main():
     env = os.environ.copy()
     env['OSRM_URL'] = os.environ.get('OSRM_URL', DEFAULT_OSRM_URL).rstrip('/')
     env['ISOCHRONE_DATASET'] = str(paths['dataset'])
+    env['ISOCHRONE_DEBUG'] = '1' if args.debug else '0'
     env['PYTHONUNBUFFERED'] = '1'
     try:
         if not complete:
             stages = pending_stages(paths)
+            stage_total = len(stages)
+            stage_labels = {
+                stage: f'[{index}/{stage_total}] {stage}'
+                for index, stage in enumerate(stages, 1)
+            }
             osrm_base = None
             osrm_log = paths['work'] / 'osrm.log'
             if 'transit' in stages:
                 run_stage('transit', [
                     GENERAL / 'trainTransit.py', 'matrix', '--output', paths['transit'],
-                ], env)
+                ], env, stage_labels['transit'])
             if 'roads' in stages:
-                osrm_base = osrm.find_base(args.osrm_base)
+                osrm_base = routing_base(args.osrm_base)
                 osrm_process = run_osrm_stage(
                     'roads', [
                         GENERAL / 'buildDataset.py', 'roads',
                         '--pas', args.pas,
-                    ], env, osrm_process, env['OSRM_URL'], osrm_base, osrm_log)
+                    ], env, osrm_process, env['OSRM_URL'], osrm_base, osrm_log,
+                    stage_labels['roads'])
             if 'direct' in stages:
                 if osrm_base is None:
-                    osrm_base = osrm.find_base(args.osrm_base)
+                    osrm_base = routing_base(args.osrm_base)
                 osrm_process = run_osrm_stage(
                     'direct', [
                         GENERAL / 'buildDataset.py', 'direct',
                         '--pas', args.pas,
-                    ], env, osrm_process, env['OSRM_URL'], osrm_base, osrm_log)
+                    ], env, osrm_process, env['OSRM_URL'], osrm_base, osrm_log,
+                    stage_labels['direct'])
             if 'full' in stages:
                 run_stage('full', [
                     GENERAL / 'buildDataset.py', 'full',
                     '--pas', args.pas,
-                ], env)
+                ], env, stage_labels['full'])
 
         summary = validate_dataset(args.pas, paths)
         cleanup_work(paths)
         write_manifest(args.pas, paths, summary)
-        print('DATASET_COMPLET', paths['dataset'])
-        print('VALIDATION', summary)
+        print('DATASET', f'/{paths["dataset"].relative_to(ROOT)}')
+        if args.debug:
+            print('VALIDATION', summary)
 
         if args.serve:
             if osrm_process is None:
                 osrm_log = paths['work'] / 'osrm.log'
                 osrm_process = osrm.start(
-                    env['OSRM_URL'], osrm.find_base(args.osrm_base),
+                    env['OSRM_URL'], routing_base(args.osrm_base),
                     osrm_log)
-            run_stage('serve', [GENERAL / 'server.py'], env)
+            run_stage(
+                'serve', [GENERAL / 'server.py'], env,
+                wait_for='Serveur actif')
     finally:
         osrm.stop(osrm_process, log_path=osrm_log)
 

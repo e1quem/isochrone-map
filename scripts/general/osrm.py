@@ -86,18 +86,20 @@ def profile_base(profile):
         f'Aucun fichier .mldgr pour le profil {profile}')
 
 def start_process(label, command, ready, log_path, timeout, interval,
-                  new_session=False):
+                  new_session=False, env=None):
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open('a', encoding='utf-8') as log:
         process = subprocess.Popen(
             command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
-            start_new_session=new_session)
+            start_new_session=new_session, env=env)
     deadline = time.monotonic() + timeout
     try:
         while time.monotonic() < deadline:
             if process.poll() is not None:
-                detail = log_path.read_text(encoding='utf-8')[-2000:]
+                detail = (
+                    log_path.read_text(encoding='utf-8')[-2000:]
+                    if log_path.is_file() else 'log absent')
                 raise RuntimeError(
                     f'{label} s’est arrêté avec {process.returncode}:\n{detail}')
             if ready():
@@ -148,7 +150,7 @@ def start(url, base, log_path, timeout=180):
     process = start_process(
         'OSRM', command, lambda: ready(url), log_path, timeout, 1, True)
     if _verbose():
-        print('OSRM pid', process.pid, 'log', log_path, flush=True)
+        print('OSRM pid', process.pid, flush=True)
     return process
 
 
@@ -187,7 +189,7 @@ def _request_json_once(url, timeout):
     if parsed.query:
         path += '?' + parsed.query
     connection.request('GET', path, headers={
-        'User-Agent': 'IsochroneMap/7.0',
+        'User-Agent': 'isochrone-map/7.0',
         'Accept': 'application/json',
         'Connection': 'keep-alive',
     })

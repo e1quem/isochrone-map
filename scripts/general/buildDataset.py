@@ -13,7 +13,7 @@ import os
 SCRIPTS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SCRIPTS))
 
-from general import osrm
+from general import console, osrm
 
 ROOT = SCRIPTS.parent
 STOPS = ROOT / 'data' / 'Export_OpenData_SNCF_GTFS_NewTripId' / 'stops.txt'
@@ -60,7 +60,7 @@ def road_minutes(sources, destinations, label):
 
 
 def fill_road_matrix(matrix, sources, destinations, row_batch, column_batch,
-                     label):
+                     label, progress):
     for row_start in range(0, len(sources), row_batch):
         row_end = min(row_start + row_batch, len(sources))
         for column_start in range(0, len(destinations), column_batch):
@@ -72,7 +72,9 @@ def fill_road_matrix(matrix, sources, destinations, row_batch, column_batch,
                 f'{label}-{row_start // row_batch + 1}-'
                 f'{column_start // column_batch + 1}',
             )
-        print(f'{label} {row_end}/{len(sources)}', flush=True)
+            progress.update()
+        if console.DEBUG:
+            print(f'{label} {row_end}/{len(sources)}', flush=True)
 
 
 def command_roads(args):
@@ -80,7 +82,8 @@ def command_roads(args):
     stations, sources, cells, keys = load_inputs(args.pas)
     station_ids = np.asarray([station[0] for station in stations])
     station_points = list(stations)
-    print('STATIONS', len(stations), 'CASES', len(cells), flush=True)
+    if console.DEBUG:
+        print('STATIONS', len(stations), 'CASES', len(cells), flush=True)
 
     started = time.perf_counter()
     to_cells = np.full(
@@ -89,14 +92,24 @@ def command_roads(args):
         {'name': station_id, 'lat': lat, 'lon': lon}
         for station_id, lat, lon in stations]
 
-    fill_road_matrix(
-        to_cells, station_sources, cells, STATION_BATCH, CELL_BATCH,
-        'GARE_CASES')
-    to_stations = np.full(
-        (len(cells), len(stations)), np.inf, dtype=np.float32)
-    fill_road_matrix(
-        to_stations, sources, station_points, REVERSE_BATCH, len(stations),
-        'CASES_GARES')
+    table_count = (
+        math.ceil(len(station_sources) / STATION_BATCH)
+        * math.ceil(len(cells) / CELL_BATCH)
+        + math.ceil(len(sources) / REVERSE_BATCH)
+        * math.ceil(len(station_points) / len(stations)))
+    stage_label = os.environ.get('ISOCHRONE_STAGE_LABEL', 'roads')
+    progress = console.progress(total=table_count, desc=stage_label, unit='table')
+    try:
+        fill_road_matrix(
+            to_cells, station_sources, cells, STATION_BATCH, CELL_BATCH,
+            'GARE_CASES', progress)
+        to_stations = np.full(
+            (len(cells), len(stations)), np.inf, dtype=np.float32)
+        fill_road_matrix(
+            to_stations, sources, station_points, REVERSE_BATCH, len(stations),
+            'CASES_GARES', progress)
+    finally:
+        progress.close()
 
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(f'{output}.tmp.npz')
@@ -108,8 +121,9 @@ def command_roads(args):
         station_ids=station_ids,
     )
     os.replace(temporary, output)
-    print('OUTPUT', output)
-    print('SECONDS_TOTAL', f'{time.perf_counter() - started:.1f}')
+    if console.DEBUG:
+        print('OUTPUT', output)
+        print('SECONDS_TOTAL', f'{time.perf_counter() - started:.1f}')
 
 
 def load_access(path):
@@ -199,47 +213,56 @@ def command_direct(args):
     ]
 
     started = time.perf_counter()
-    for block_number in range(block_count):
-        if block_number in completed:
-            continue
-        start = block_number * SOURCE_BLOCK
-        end = min(start + SOURCE_BLOCK, len(sources))
-        block_sources = sources[start:end]
-        block_started = time.perf_counter()
-        for destination_start in range(0, len(destinations), CELL_BATCH):
-            destination_end = min(
-                destination_start + CELL_BATCH, len(destinations))
-            destination_batch = destinations[
-                destination_start:destination_end]
-            minutes = road_minutes(
-                block_sources, destination_batch,
-                f'direct-{block_number + 1}-'
-                f'{destination_start // CELL_BATCH + 1}',
-            )
-            finite = np.isfinite(minutes)
-            encoded = np.full(minutes.shape, INF16, dtype=np.uint16)
-            encoded[finite] = np.minimum(
-                np.floor(minutes[finite] + 0.5), INF16 - 1).astype(np.uint16)
-            result[start:end, destination_start:destination_end] = encoded
-        result.flush()
-        completed.add(block_number)
-        state['completed_blocks'] = sorted(completed)
-        state['block_seconds'][str(block_number)] = (
-            time.perf_counter() - block_started)
-        temporary = Path(f'{progress_path}.tmp')
-        temporary.write_text(
-            json.dumps(state, separators=(',', ':')) + '\n', encoding='utf-8')
-        os.replace(temporary, progress_path)
-        print(
-            f'DIRECT {block_number + 1}/{block_count} '
-            f'{time.perf_counter() - started:.1f}s',
-            flush=True,
-        )
+    stage_label = os.environ.get('ISOCHRONE_STAGE_LABEL', 'direct')
+    progress = console.progress(total=block_count, desc=stage_label, unit='bloc')
+    progress.update(len(completed))
+    try:
+        for block_number in range(block_count):
+            if block_number in completed:
+                continue
+            start = block_number * SOURCE_BLOCK
+            end = min(start + SOURCE_BLOCK, len(sources))
+            block_sources = sources[start:end]
+            block_started = time.perf_counter()
+            for destination_start in range(0, len(destinations), CELL_BATCH):
+                destination_end = min(
+                    destination_start + CELL_BATCH, len(destinations))
+                destination_batch = destinations[
+                    destination_start:destination_end]
+                minutes = road_minutes(
+                    block_sources, destination_batch,
+                    f'direct-{block_number + 1}-'
+                    f'{destination_start // CELL_BATCH + 1}',
+                )
+                finite = np.isfinite(minutes)
+                encoded = np.full(minutes.shape, INF16, dtype=np.uint16)
+                encoded[finite] = np.minimum(
+                    np.floor(minutes[finite] + 0.5), INF16 - 1).astype(np.uint16)
+                result[start:end, destination_start:destination_end] = encoded
+            result.flush()
+            completed.add(block_number)
+            state['completed_blocks'] = sorted(completed)
+            state['block_seconds'][str(block_number)] = (
+                time.perf_counter() - block_started)
+            temporary = Path(f'{progress_path}.tmp')
+            temporary.write_text(
+                json.dumps(state, separators=(',', ':')) + '\n', encoding='utf-8')
+            os.replace(temporary, progress_path)
+            progress.update()
+            if console.DEBUG:
+                print(
+                    f'DIRECT {block_number + 1}/{block_count} '
+                    f'{time.perf_counter() - started:.1f}s',
+                    flush=True,
+                )
+    finally:
+        progress.close()
 
     del result
     os.replace(partial_path, direct_path)
-    print('OUTPUT', direct_path)
-    print('SECONDS_TOTAL', f'{time.perf_counter() - started:.1f}')
+    if console.DEBUG:
+        print('OUTPUT', direct_path)
+        print('SECONDS_TOTAL', f'{time.perf_counter() - started:.1f}')
 
 
 @njit(parallel=True)
@@ -371,25 +394,33 @@ def command_full(args):
     modes = np.lib.format.open_memmap(
         modes_temporary, mode='w+', dtype=np.uint8, shape=expected)
     started = time.perf_counter()
-    for start in range(0, len(origins), CELL_BATCH):
-        end = min(start + CELL_BATCH, len(origins))
-        direct_block = np.asarray(direct[start:end], dtype=np.float32)
-        direct_block[direct_block == INF16] = np.inf
-        minplus_block(
-            to_stations[start:end],
-            transit_matrix,
-            to_cells,
-            direct_block,
-            output[start:end],
-            modes[start:end],
-        )
-        output.flush()
-        modes.flush()
-        print(
-            f'FULL {end}/{len(origins)} '
-            f'{time.perf_counter() - started:.1f}s',
-            flush=True,
-        )
+    stage_label = os.environ.get('ISOCHRONE_STAGE_LABEL', 'full')
+    progress = console.progress(
+        total=math.ceil(len(origins) / CELL_BATCH), desc=stage_label, unit='bloc')
+    try:
+        for start in range(0, len(origins), CELL_BATCH):
+            end = min(start + CELL_BATCH, len(origins))
+            direct_block = np.asarray(direct[start:end], dtype=np.float32)
+            direct_block[direct_block == INF16] = np.inf
+            minplus_block(
+                to_stations[start:end],
+                transit_matrix,
+                to_cells,
+                direct_block,
+                output[start:end],
+                modes[start:end],
+            )
+            output.flush()
+            modes.flush()
+            progress.update()
+            if console.DEBUG:
+                print(
+                    f'FULL {end}/{len(origins)} '
+                    f'{time.perf_counter() - started:.1f}s',
+                    flush=True,
+                )
+    finally:
+        progress.close()
 
     count = count_destinations(output, destination_keys, args.pas)
     index_temporary = Path(f'{index_path}.tmp.npz')
@@ -406,10 +437,11 @@ def command_full(args):
     os.replace(temporary, output_path)
     os.replace(modes_temporary, modes_path)
     os.replace(index_temporary, index_path)
-    print('OUTPUT', output_path)
-    print('MODES', modes_path)
-    print('INDEX', index_path)
-    print('SECONDS_TOTAL', f'{time.perf_counter() - started:.1f}')
+    if console.DEBUG:
+        print('OUTPUT', output_path)
+        print('MODES', modes_path)
+        print('INDEX', index_path)
+        print('SECONDS_TOTAL', f'{time.perf_counter() - started:.1f}')
 
 
 def main():

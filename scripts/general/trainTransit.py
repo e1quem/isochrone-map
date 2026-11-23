@@ -449,35 +449,42 @@ def command_matrix(args):
     matrix = np.full(
         (len(station_ids), len(station_ids)), np.inf, dtype=np.float32)
     started = time.perf_counter()
-    for number, origin_id in enumerate(origins, 1):
-        origin_station = stop_station[origin_id]
-        station_started = time.perf_counter()
-        best = {}
-        for _date, trips, departures in days:
-            day_best = one_departure_station(
-                origin_station, stop_station, trips, departures, transfers)
-            for stop_id, (elapsed, _route_type) in day_best.items():
-                target = stop_station[stop_id]
-                best[target] = min(best.get(target, math.inf), elapsed)
-        row = index[origin_station]
-        for target, elapsed in best.items():
-            matrix[row, index[target]] = elapsed / 60
-        print(
-            f'GARE {number}/{len(origins)} id={origin_station} '
-            f'secondes={time.perf_counter() - station_started:.3f} '
-            f'atteintes={len(best)}',
-            flush=True,
-        )
+    stage_label = os.environ.get('ISOCHRONE_STAGE_LABEL', 'transit')
+    progress = console.progress(origins, total=len(origins), desc=stage_label, unit='gare')
+    try:
+        for number, origin_id in enumerate(progress, 1):
+            origin_station = stop_station[origin_id]
+            station_started = time.perf_counter()
+            best = {}
+            for _date, trips, departures in days:
+                day_best = one_departure_station(
+                    origin_station, stop_station, trips, departures, transfers)
+                for stop_id, (elapsed, _route_type) in day_best.items():
+                    target = stop_station[stop_id]
+                    best[target] = min(best.get(target, math.inf), elapsed)
+            row = index[origin_station]
+            for target, elapsed in best.items():
+                matrix[row, index[target]] = elapsed / 60
+            if console.DEBUG:
+                print(
+                    f'GARE {number}/{len(origins)} id={origin_station} '
+                    f'secondes={time.perf_counter() - station_started:.3f} '
+                    f'atteintes={len(best)}',
+                    flush=True,
+                )
+    finally:
+        progress.close()
 
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(f'{output}.tmp.npz')
     np.savez_compressed(
         temporary, train=matrix, ids=np.asarray(station_ids))
     os.replace(temporary, output)
-    print('STATIONS', len(station_ids))
-    print('ORIGINS', len(origins))
-    print('OUTPUT', output)
-    print('SECONDS_TOTAL', f'{time.perf_counter() - started:.3f}')
+    if console.DEBUG:
+        print('STATIONS', len(station_ids))
+        print('ORIGINS', len(origins))
+        print('OUTPUT', output)
+        print('SECONDS_TOTAL', f'{time.perf_counter() - started:.3f}')
 
 
 def main():

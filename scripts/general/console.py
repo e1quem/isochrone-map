@@ -19,6 +19,5 @@ def install_silent_exit():
     signal.signal(signal.SIGINT, exit_now)
     signal.signal(signal.SIGTERM, exit_now)
 
-def progress(iterable=None, total=None, desc=None):
-    return tqdm(
-        iterable, total=total, desc=desc, disable=DEBUG, leave=True, ncols=80)
+def progress(iterable=None, total=None, desc=None, unit='it'):
+    return tqdm(iterable, total=total, desc=desc, disable=DEBUG, leave=True, ncols=80, unit=unit)
