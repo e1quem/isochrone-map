@@ -10,9 +10,14 @@ ROOT = Path(__file__).resolve().parent.parent
 OSM_DIR = ROOT / 'data' / 'osm'
 OSRM_DIR = ROOT / 'data' / 'osrm'
 PROFILES = OSRM_DIR / 'profiles'
+REDIS_DIR = ROOT / 'data' / 'redis'
+REDIS_DUMP_SOURCE = Path(os.environ.get(
+    'REDIS_DUMP', '/opt/homebrew/var/db/redis/dump.rdb'))
 URL = 'https://download.geofabrik.de/europe/france-latest.osm.pbf'
 ADDOK_URL = 'https://adresse.data.gouv.fr/data/ban/adresses/latest/addok/addok-france-bundle.zip'
-TOOLS = ('curl', 'osmium', 'osrm-extract', 'osrm-partition', 'osrm-customize')
+TOOLS = (
+    'curl', 'osmium', 'osrm-extract', 'osrm-partition', 'osrm-customize',
+    'osrm-routed')
 FULL_OSM = re.compile(r'france-(\d{6})\.osm\.pbf')
 ROUTES_OSM = re.compile(r'france-routes-(\d{6})\.osm\.pbf')
 WAYS_OSM = re.compile(r'france-ways-(\d{6})\.osm\.pbf')
@@ -170,7 +175,16 @@ else:
 
 addok = ROOT / '.addok-venv' / 'bin' / 'addok'
 addok_db = ROOT / 'data' / 'addok.db'
-if (addok.is_file() or shutil.which('addok')) and addok_db.is_file():
+redis_dump = REDIS_DIR / 'dump.rdb'
+if not redis_dump.is_file() and REDIS_DUMP_SOURCE.is_file():
+    REDIS_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(REDIS_DUMP_SOURCE, redis_dump)
+    except OSError:
+        shutil.copy2(REDIS_DUMP_SOURCE, redis_dump)
+if (
+        (addok.is_file() or shutil.which('addok'))
+        and addok_db.is_file() and redis_dump.is_file()):
     print(f'[8/{TOTAL_STEPS}] Addok présent', flush=True)
 else:
     print(f'[8/{TOTAL_STEPS}] Installation de Addok', flush=True)
@@ -183,17 +197,23 @@ else:
         ], check=True)
         if not addok.is_file():
             raise SystemExit('Addok installé mais commande absente de .addok-venv')
-    if not addok_db.is_file():
+    if not addok_db.is_file() or not redis_dump.is_file():
         archive = ROOT / 'data' / 'addok-france-bundle.zip'
         subprocess.run([
             'curl', '-L', '--fail', '--retry', '3', '-o', archive, ADDOK_URL,
         ], check=True)
-        partial_db = addok_db.with_name('addok.db.part')
+        REDIS_DIR.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(archive) as bundle:
-            with bundle.open('addok.db') as source:
-                with partial_db.open('wb') as target:
-                    shutil.copyfileobj(source, target)
-        os.replace(partial_db, addok_db)
+            for member, target in (
+                    ('addok.db', addok_db),
+                    ('dump.rdb', redis_dump)):
+                if target.is_file():
+                    continue
+                partial = target.with_name(f'{target.name}.part')
+                with bundle.open(member) as source:
+                    with partial.open('wb') as output:
+                        shutil.copyfileobj(source, output)
+                os.replace(partial, target)
         archive.unlink()
-        if not addok_db.is_file():
-            raise SystemExit('Base Addok absente après installation')
+        if not addok_db.is_file() or not redis_dump.is_file():
+            raise SystemExit('Données Addok absentes après installation')

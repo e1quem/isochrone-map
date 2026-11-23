@@ -84,6 +84,6 @@ Les logs OSRM, Redis et Addok sont supprimés après l'arrêt.
 Carte depuis un point :
 
 ```bash
-python3 scripts/mainIndividual.py --nom DijonTest --coord 47.329858,5.040441
+python3 scripts/main-individual.py --nom DijonTest --coord 47.329858,5.040441
 ```
 

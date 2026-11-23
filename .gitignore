@@ -2,8 +2,10 @@ data/osm
 data/osrm/car
 data/osrm/foot
 data/france-5km/
+data/redis/
 .DS_Store
 __pycache__/
 *.pyc
 .addok-venv/
 data/addok.db
+data/addok-france-bundle.zip

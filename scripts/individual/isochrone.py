@@ -739,7 +739,7 @@ def write_outputs(best, modes, output_paths, name, lat, lon):
 
     raster = raster_payload(best, modes, lat, lon)
 
-    with open(os.path.join(ROOT, 'web', 'individualMap.html'), encoding='utf-8') as template_file: page = template_file.read()
+    with open(os.path.join(ROOT, 'web', 'individual-map.html'), encoding='utf-8') as template_file: page = template_file.read()
 
     replacements = {
         '__RASTER_TIMES__': raster['times'],

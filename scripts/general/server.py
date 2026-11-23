@@ -21,7 +21,10 @@ LS, LO = osrm.grid_steps(5)
 LMAX = 800
 ADDOK_URL = os.environ.get('ADDOK_URL', 'http://127.0.0.1:7878').rstrip('/')
 ADDOK_CONFIG = ROOT / 'scripts' / 'general' / 'addok.conf'
-REDIS_CONFIG = Path(os.environ.get('REDIS_CONFIG', '/opt/homebrew/etc/redis.conf'))
+REDIS_CONFIG = Path(os.environ.get(
+    'REDIS_CONFIG', ROOT / 'scripts' / 'general' / 'redis.conf'))
+REDIS_DIR = ROOT / 'data' / 'redis'
+REDIS_DUMP = REDIS_DIR / 'dump.rdb'
 REDIS_HOST = '127.0.0.1'
 REDIS_PORT = int(os.environ.get('ISOCHRONE_REDIS_PORT', '6380'))
 RUN_ID = os.getpid()
@@ -111,10 +114,14 @@ def start_redis():
         raise FileNotFoundError('redis-server introuvable dans le PATH')
     if not REDIS_CONFIG.is_file():
         raise FileNotFoundError(f'Configuration Redis absente: {REDIS_CONFIG}')
+    if not REDIS_DUMP.is_file():
+        raise FileNotFoundError(
+            f'Dump Redis absent: {REDIS_DUMP}. Exécuter data/build.py.')
     return osrm.start_process(
         'Redis', [
             executable, str(REDIS_CONFIG),
             '--bind', REDIS_HOST, '--port', str(REDIS_PORT),
+            '--dir', str(REDIS_DIR),
         ], redis_ready,
         REDIS_LOG, 180, 0.5)
 

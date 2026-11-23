@@ -260,7 +260,7 @@ function paintModes() {
     const mode = rowModes[c];
     if (mode !== 0 && mode !== 1 && mode !== 2) return null;
     const [i, j] = key.split(',').map(Number);
-    const color = mode === 0 ? '#2b8cbe' : mode === 1 ? '#a6bddb' : '#69a5cd';
+    const color = mode === 0 ? '#66c2a5' : mode === 1 ? '#fc8d62' : '#8da0cb';
     return {i, j, color, opacity: 0.65};
   });
   modeLayer.addTo(map);
