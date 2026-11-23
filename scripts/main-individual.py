@@ -1,6 +1,7 @@
 from pathlib import Path
 import subprocess
 import argparse
+from threading import Event, Thread
 import signal
 import time
 import math
@@ -17,6 +18,34 @@ from general import osrm
 CAR_URL, FOOT_URL = os.environ.get('OSRM_CAR_URL', 'http://127.0.0.1:5012'), os.environ.get('OSRM_FOOT_URL', 'http://127.0.0.1:5011')
 
 
+def start_spinner(message):
+    stop = Event()
+
+    def animate():
+        frames = '|/-\\'
+        index = 0
+        while not stop.is_set():
+            sys.stdout.write(f'\r{frames[index % len(frames)]} {message}')
+            sys.stdout.flush()
+            index += 1
+            if stop.wait(0.1):
+                break
+
+    thread = Thread(target=animate, daemon=True)
+    thread.start()
+    return stop, thread
+
+
+def stop_spinner(spinner):
+    if spinner is None:
+        return
+    stop, thread = spinner
+    stop.set()
+    thread.join()
+    sys.stdout.write('\r\033[K')
+    sys.stdout.flush()
+
+
 def parse_coord(value):
     try: lat, lon = map(float, value.split(','))
     except ValueError:
@@ -27,7 +56,7 @@ def parse_coord(value):
     return lat, lon
 
 
-def run_script(script_name, arguments, env):
+def run_script(script_name, arguments, env, spinner=None, ready_path=None):
     script_path = SCRIPTS / script_name
 
     if not script_path.is_file(): raise FileNotFoundError(f'Script introuvable: {script_path}')
@@ -37,6 +66,14 @@ def run_script(script_name, arguments, env):
         cwd=ROOT, env=env, start_new_session=True)
 
     try:
+        while process.poll() is None:
+            if (
+                    spinner is not None and ready_path is not None
+                    and ready_path.is_file()):
+                stop_spinner(spinner)
+                spinner = None
+                ready_path.unlink(missing_ok=True)
+            time.sleep(0.05)
         returncode = process.wait()
 
     except KeyboardInterrupt:
@@ -54,6 +91,7 @@ def run_script(script_name, arguments, env):
 
     if returncode:
         raise subprocess.CalledProcessError(returncode, process.args)
+    return spinner
 
 
 def main():
@@ -83,7 +121,10 @@ def main():
     }
     services = []
     interrupted = False
+    spinner = None
     try:
+        if not args.debug and sys.stdout.isatty():
+            spinner = start_spinner('')
         car_log = ROOT / 'data' / 'temp' / 'osrm-car.log'
         foot_log = ROOT / 'data' / 'temp' / 'osrm-foot.log'
         car_process = osrm.start(
@@ -102,20 +143,34 @@ def main():
         jours_started = time.perf_counter()
         run_script('general/trainTransit.py', ['sweep', *common], env)
         jours_seconds = time.perf_counter() - jours_started
+        stop_spinner(spinner)
+        spinner = None
         if not args.debug:
             print(
                 f'Stations ({stations_seconds:.1f}s) & '
                 f'Jours ({jours_seconds:.1f}s)',
                 flush=True)
-        run_script('individual/isochrone.py', [
-            *common, '--pas', str(args.pas), '--workers', str(args.workers),
-        ], env)
+        progress_marker = ROOT / 'data' / 'temp' / f'progress-{os.getpid()}'
+        progress_marker.unlink(missing_ok=True)
+        if not args.debug and sys.stdout.isatty():
+            spinner = start_spinner('')
+            env['ISOCHRONE_PROGRESS_MARKER'] = str(progress_marker)
+        try:
+            spinner = run_script('individual/isochrone.py', [
+                *common, '--pas', str(args.pas),
+                '--workers', str(args.workers),
+            ], env, spinner, progress_marker)
+        finally:
+            stop_spinner(spinner)
+            spinner = None
+            progress_marker.unlink(missing_ok=True)
 
     except KeyboardInterrupt:
         interrupted = True
         return 130
 
     finally:
+        stop_spinner(spinner)
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         for process, log_path in reversed(services):
             osrm.stop(process, quiet=True, log_path=log_path)

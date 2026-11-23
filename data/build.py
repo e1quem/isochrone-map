@@ -11,8 +11,8 @@ OSM_DIR = ROOT / 'data' / 'osm'
 OSRM_DIR = ROOT / 'data' / 'osrm'
 PROFILES = OSRM_DIR / 'profiles'
 REDIS_DIR = ROOT / 'data' / 'redis'
-REDIS_DUMP_SOURCE = Path(os.environ.get(
-    'REDIS_DUMP', '/opt/homebrew/var/db/redis/dump.rdb'))
+REDIS_DUMP_SOURCE = (
+    Path(os.environ['REDIS_DUMP']) if 'REDIS_DUMP' in os.environ else None)
 URL = 'https://download.geofabrik.de/europe/france-latest.osm.pbf'
 ADDOK_URL = 'https://adresse.data.gouv.fr/data/ban/adresses/latest/addok/addok-france-bundle.zip'
 TOOLS = (
@@ -176,7 +176,10 @@ else:
 addok = ROOT / '.addok-venv' / 'bin' / 'addok'
 addok_db = ROOT / 'data' / 'addok.db'
 redis_dump = REDIS_DIR / 'dump.rdb'
-if not redis_dump.is_file() and REDIS_DUMP_SOURCE.is_file():
+if (
+        not redis_dump.is_file()
+        and REDIS_DUMP_SOURCE is not None
+        and REDIS_DUMP_SOURCE.is_file()):
     REDIS_DIR.mkdir(parents=True, exist_ok=True)
     try:
         os.link(REDIS_DUMP_SOURCE, redis_dump)

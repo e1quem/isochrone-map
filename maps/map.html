@@ -93,9 +93,9 @@ const avgMap = new Map();
 const modeLayer = L.layerGroup();
 const routeLayer = L.layerGroup().addTo(map);
 const ADMIN_LAYERS = {
-  dept: {url: './data/departements.geojson', layer: L.layerGroup()},
-  reg: {url: './data/regions.geojson', layer: L.layerGroup()},
-  reg2015: {url: './data/regions-avant-redecoupage-2015.geojson', layer: L.layerGroup()},
+  dept: {url: './contents/departements.geojson', layer: L.layerGroup()},
+  reg: {url: './contents/regions.geojson', layer: L.layerGroup()},
+  reg2015: {url: './contents/regions-avant-redecoupage-2015.geojson', layer: L.layerGroup()},
 };
 const adminLoaded = new Set();
 const status = document.getElementById('status');
@@ -310,7 +310,7 @@ async function toggleAverage(checked) {
   map.removeLayer(layer);
 
   try {
-    averageData ||= await (await fetch('./data/average.json')).json();
+    averageData ||= await (await fetch('./contents/average.json')).json();
     if (!document.getElementById('avg').checked) return;
     avgMap.clear();
     const {cells, low, high} = averageData;

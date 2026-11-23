@@ -52,7 +52,7 @@ def paths(name, budget, step):
         'stations': station_path,
         'stations_metadata': station_path + '.meta.json',
         'csv': os.path.join(TEMP_DIR, f'grille_resultat_{name}_{suffix}.csv'),
-        'html': os.path.join(ROOT, 'scripts/output', f'MAP_{name}_{suffix}.html'),
+        'html': os.path.join(ROOT, 'maps/output', f'MAP_{name}_{suffix}.html'),
         'checkpoint': os.path.join(TEMP_DIR, f'checkpoint_{name}_{suffix}.json'),
     }
 
@@ -739,7 +739,7 @@ def write_outputs(best, modes, output_paths, name, lat, lon):
 
     raster = raster_payload(best, modes, lat, lon)
 
-    with open(os.path.join(ROOT, 'web', 'individual-map.html'), encoding='utf-8') as template_file: page = template_file.read()
+    with open(os.path.join(ROOT, 'maps', 'individual-map.html'), encoding='utf-8') as template_file: page = template_file.read()
 
     replacements = {
         '__RASTER_TIMES__': raster['times'],

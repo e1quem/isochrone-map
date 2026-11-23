@@ -354,7 +354,7 @@ def main():
         addok_process = start_addok()
         server = ThreadingHTTPServer(('', 8000), Handler)
         if not DEBUG:
-            print('Serveur actif : http://localhost:8000/web/map.html', flush=True)
+            print('Serveur actif : http://localhost:8000/maps/map.html', flush=True)
         server.serve_forever()
     finally:
         osrm.stop_process(addok_process, 5)
