@@ -1,8 +1,6 @@
 from pathlib import Path
-import zipfile
 import subprocess
 import shutil
-import sys
 import os
 import re
 
@@ -10,18 +8,14 @@ ROOT = Path(__file__).resolve().parent.parent
 OSM_DIR = ROOT / 'data' / 'osm'
 OSRM_DIR = ROOT / 'data' / 'osrm'
 PROFILES = OSRM_DIR / 'profiles'
-REDIS_DIR = ROOT / 'data' / 'redis'
-REDIS_DUMP_SOURCE = (
-    Path(os.environ['REDIS_DUMP']) if 'REDIS_DUMP' in os.environ else None)
 URL = 'https://download.geofabrik.de/europe/france-latest.osm.pbf'
-ADDOK_URL = 'https://adresse.data.gouv.fr/data/ban/adresses/latest/addok/addok-france-bundle.zip'
 TOOLS = (
     'curl', 'osmium', 'osrm-extract', 'osrm-partition', 'osrm-customize',
     'osrm-routed')
 FULL_OSM = re.compile(r'france-(\d{6})\.osm\.pbf')
 ROUTES_OSM = re.compile(r'france-routes-(\d{6})\.osm\.pbf')
 WAYS_OSM = re.compile(r'france-ways-(\d{6})\.osm\.pbf')
-TOTAL_STEPS = 8
+TOTAL_STEPS = 6
 
 CAR_HIGHWAYS = ','.join((
     'busway', 'construction', 'living_street', 'motorway', 'motorway_link',
@@ -157,66 +151,3 @@ for step, label, source, profile, output_dir in (
         subprocess.run(['osrm-customize', base], check=True)
         if not Path(f'{base}.mldgr').is_file():
             raise SystemExit(f'Construction OSRM incomplète: {base}')
-
-if shutil.which('redis-server'):
-    print(f'[7/{TOTAL_STEPS}] Redis présent', flush=True)
-else:
-    print(f'[7/{TOTAL_STEPS}] Installation de Redis', flush=True)
-    if shutil.which('brew'):
-        subprocess.run(['brew', 'install', 'redis'], check=True)
-    elif shutil.which('apt-get'):
-        prefix = [] if os.geteuid() == 0 else ['sudo']
-        subprocess.run(
-            [*prefix, 'apt-get', 'install', '-y', 'redis-server'], check=True)
-    else:
-        raise SystemExit('Installer Redis avec Homebrew ou APT')
-    if not shutil.which('redis-server'):
-        raise SystemExit('Redis installé mais redis-server reste absent du PATH')
-
-addok = ROOT / '.addok-venv' / 'bin' / 'addok'
-addok_db = ROOT / 'data' / 'addok.db'
-redis_dump = REDIS_DIR / 'dump.rdb'
-if (
-        not redis_dump.is_file()
-        and REDIS_DUMP_SOURCE is not None
-        and REDIS_DUMP_SOURCE.is_file()):
-    REDIS_DIR.mkdir(parents=True, exist_ok=True)
-    try:
-        os.link(REDIS_DUMP_SOURCE, redis_dump)
-    except OSError:
-        shutil.copy2(REDIS_DUMP_SOURCE, redis_dump)
-if (
-        (addok.is_file() or shutil.which('addok'))
-        and addok_db.is_file() and redis_dump.is_file()):
-    print(f'[8/{TOTAL_STEPS}] Addok présent', flush=True)
-else:
-    print(f'[8/{TOTAL_STEPS}] Installation de Addok', flush=True)
-    if not addok.is_file() and not shutil.which('addok'):
-        venv = ROOT / '.addok-venv'
-        subprocess.run([sys.executable, '-m', 'venv', venv], check=True)
-        subprocess.run([
-            venv / 'bin' / 'pip', 'install', 'addok[perf]', 'addok-fr',
-            'addok-france', 'addok-sqlite-store',
-        ], check=True)
-        if not addok.is_file():
-            raise SystemExit('Addok installé mais commande absente de .addok-venv')
-    if not addok_db.is_file() or not redis_dump.is_file():
-        archive = ROOT / 'data' / 'addok-france-bundle.zip'
-        subprocess.run([
-            'curl', '-L', '--fail', '--retry', '3', '-o', archive, ADDOK_URL,
-        ], check=True)
-        REDIS_DIR.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(archive) as bundle:
-            for member, target in (
-                    ('addok.db', addok_db),
-                    ('dump.rdb', redis_dump)):
-                if target.is_file():
-                    continue
-                partial = target.with_name(f'{target.name}.part')
-                with bundle.open(member) as source:
-                    with partial.open('wb') as output:
-                        shutil.copyfileobj(source, output)
-                os.replace(partial, target)
-        archive.unlink()
-        if not addok_db.is_file() or not redis_dump.is_file():
-            raise SystemExit('Données Addok absentes après installation')

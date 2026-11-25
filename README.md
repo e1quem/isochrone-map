@@ -47,39 +47,24 @@ cette même version.
 Construction, validation et serveur en une commande :
 
 ```bash
-python3 scripts/mainGeneral.py 5
-python3 scripts/mainGeneral.py 5 --serve
-python3 scripts/mainGeneral.py 5 --debug
+python3 scripts/main-general.py 5
+python3 scripts/main-general.py 5 --serve
+python3 scripts/main-general.py 5 --debug
 ```
 
 Par défaut, chaque étape affiche une barre de progression. `--debug` affiche
 les journaux détaillés à la place des barres. En mode serveur, les requêtes HTTP
 ne sont affichées qu'avec `--debug`.
 
-Le serveur démarre Redis, Addok sur `127.0.0.1:7878` et la bibliothèque BAN
-`data/addok.db`; l'installation locale est dans `.addok-venv`.
-Redis et Addok s'arrêtent avec le serveur.
-Sur une nouvelle machine, l'archive BAN et le dump Redis ne sont pas versionnés :
-
-```bash
-brew install redis
-python3 -m venv .addok-venv
-.addok-venv/bin/pip install 'addok[perf]' addok-fr addok-france addok-sqlite-store
-curl -L --fail -o /tmp/addok-france-bundle.zip \
-  https://adresse.data.gouv.fr/data/ban/adresses/latest/addok/addok-france-bundle.zip
-unzip -jo /tmp/addok-france-bundle.zip addok.db dump.rdb -d data
-cp data/dump.rdb "$(brew --prefix)/var/db/redis/dump.rdb"
-rm /tmp/addok-france-bundle.zip data/dump.rdb
-```
-
-Si Redis a déjà été configuré comme service permanent, exécuter une fois
-`brew services stop redis`. Pour mettre à jour la BAN, télécharger à nouveau
-l'archive et remplacer `data/addok.db` et le dump Redis.
+Le serveur utilise l'API de géocodage de la Géoplateforme pour rechercher une
+adresse ou convertir des coordonnées en adresse. Aucun service local
+supplémentaire n'est nécessaire ; seules les limites d'usage de l'IGN
+s'appliquent.
 
 Le pipeline détecte les étapes absentes et la version du format.
 Il démarre OSRM si nécessaire, réutilise une instance existante et arrête
 uniquement le processus qu'il a lui-même lancé.
-Les logs OSRM, Redis et Addok sont supprimés après l'arrêt.
+Les logs OSRM sont supprimés après l'arrêt.
 
 Carte depuis un point :
 

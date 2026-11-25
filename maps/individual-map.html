@@ -110,7 +110,7 @@
       }
       if (document.getElementById('saturation').checked) {
         const t = Math.pow(ratio, 1);
-        const hue = (140 - 400 * t + 720) % 360;
+        const hue = (140 - 360 * t + 720) % 360;
         const light = Math.max(
           19 + 31 * Math.min(t * 2.9, 1),
           40 + 6 * Math.min(minutes / 60, 1));

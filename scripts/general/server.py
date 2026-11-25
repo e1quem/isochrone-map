@@ -3,8 +3,6 @@ from urllib.parse import parse_qs, urlparse
 from pathlib import Path
 import urllib.request
 import numpy as np
-import shutil
-import socket
 import json
 import sys
 import os
@@ -19,17 +17,7 @@ from general import osrm
 DATASET = Path(os.environ.get('ISOCHRONE_DATASET', osrm.dataset_paths()['dataset']))
 LS, LO = osrm.grid_steps(5)
 LMAX = 800
-ADDOK_URL = os.environ.get('ADDOK_URL', 'http://127.0.0.1:7878').rstrip('/')
-ADDOK_CONFIG = ROOT / 'scripts' / 'general' / 'addok.conf'
-REDIS_CONFIG = Path(os.environ.get(
-    'REDIS_CONFIG', ROOT / 'scripts' / 'general' / 'redis.conf'))
-REDIS_DIR = ROOT / 'data' / 'redis'
-REDIS_DUMP = REDIS_DIR / 'dump.rdb'
-REDIS_HOST = '127.0.0.1'
-REDIS_PORT = int(os.environ.get('ISOCHRONE_REDIS_PORT', '6380'))
-RUN_ID = os.getpid()
-REDIS_LOG = ROOT / 'data' / 'temp' / f'redis-{RUN_ID}.log'
-ADDOK_LOG = ROOT / 'data' / 'temp' / f'addok-{RUN_ID}.log'
+GEOCODER_URL = 'https://data.geopf.fr/geocodage'
 DEBUG = os.environ.get('ISOCHRONE_DEBUG') == '1'
 
 
@@ -74,74 +62,11 @@ def station_coordinate(station_id):
     station = station_info[station_id]
     return float(station['stop_lat']), float(station['stop_lon'])
 
-def redis_ready():
-    try:
-        with socket.create_connection((REDIS_HOST, REDIS_PORT), timeout=1) as client:
-            client.sendall(b'*1\r\n$4\r\nPING\r\n')
-            return client.recv(32).startswith(b'+PONG')
-    except OSError:
-        return False
-
-def addok_ready():
-    if not redis_ready():
-        return False
-    try:
-        with urllib.request.urlopen(
-                f'{ADDOK_URL}/search/?q=Paris&limit=1', timeout=2) as response:
-            return response.status == 200
-    except Exception:
-        return False
-
-
-def addok_executable():
-    candidates = [
-        os.environ.get('ADDOK_EXECUTABLE'),
-        ROOT / '.addok-venv' / 'bin' / 'addok',
-        shutil.which('addok'),
-    ]
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file():
-            return Path(candidate)
-    raise FileNotFoundError(
-        'Addok absent. Crée .addok-venv et installe addok, addok-fr, addok-france.')
-
-
-def start_redis():
-    if redis_ready():
-        return None
-    executable = shutil.which('redis-server')
-    if not executable:
-        raise FileNotFoundError('redis-server introuvable dans le PATH')
-    if not REDIS_CONFIG.is_file():
-        raise FileNotFoundError(f'Configuration Redis absente: {REDIS_CONFIG}')
-    if not REDIS_DUMP.is_file():
-        raise FileNotFoundError(
-            f'Dump Redis absent: {REDIS_DUMP}. Exécuter data/build.py.')
-    return osrm.start_process(
-        'Redis', [
-            executable, str(REDIS_CONFIG),
-            '--bind', REDIS_HOST, '--port', str(REDIS_PORT),
-            '--dir', str(REDIS_DIR),
-        ], redis_ready,
-        REDIS_LOG, 180, 0.5)
-
-
-def start_addok():
-    if addok_ready():
-        return None
-    env = os.environ.copy()
-    env['REDIS_HOST'] = REDIS_HOST
-    env['REDIS_PORT'] = str(REDIS_PORT)
-    return osrm.start_process(
-        'Addok',
-        [str(addok_executable()), '--config', str(ADDOK_CONFIG),
-         'serve', '--host', '127.0.0.1', '--port', '7878'],
-        addok_ready, ADDOK_LOG, 30, 0.5, env=env)
-
-
-def addok_request(path, query):
-    url = f'{ADDOK_URL}{path}' + (f'?{query}' if query else '')
-    with urllib.request.urlopen(url, timeout=10) as response:
+def geocode_request(operation, query):
+    url = f'{GEOCODER_URL}/{operation}' + (f'?{query}' if query else '')
+    request = urllib.request.Request(
+        url, headers={'User-Agent': 'isochrone-map/7.0'})
+    with urllib.request.urlopen(request, timeout=10) as response:
         return response.read()
 
 
@@ -286,10 +211,10 @@ class Handler(SimpleHTTPRequestHandler):
                 result = {'error': str(exc)}
             self.json_response(result)
             return
-        if parsed.path in ('/api/addok/search/', '/api/addok/reverse/'):
+        if parsed.path in ('/api/geocode/search/', '/api/geocode/reverse/'):
             try:
-                body = addok_request(
-                    parsed.path.removeprefix('/api/addok'), parsed.query)
+                operation = parsed.path.rsplit('/', 2)[-2]
+                body = geocode_request(operation, parsed.query)
             except Exception as exc:
                 self.json_response({'error': str(exc)}, status=502)
             else:
@@ -347,20 +272,10 @@ class Handler(SimpleHTTPRequestHandler):
 
 def main():
     os.chdir(ROOT)
-    redis_process = None
-    addok_process = None
-    try:
-        redis_process = start_redis()
-        addok_process = start_addok()
-        server = ThreadingHTTPServer(('', 8000), Handler)
-        if not DEBUG:
-            print('Serveur actif : http://localhost:8000/maps/map.html', flush=True)
-        server.serve_forever()
-    finally:
-        osrm.stop_process(addok_process, 5)
-        osrm.stop_process(redis_process, 30)
-        osrm.remove_log(REDIS_LOG)
-        osrm.remove_log(ADDOK_LOG)
+    server = ThreadingHTTPServer(('', 8000), Handler)
+    if not DEBUG:
+        print('Serveur actif : http://localhost:8000/maps/map.html', flush=True)
+    server.serve_forever()
 
 
 if __name__ == '__main__':
