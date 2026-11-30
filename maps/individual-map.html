@@ -10,6 +10,12 @@
     html,body{height:100%;margin:0;font-family:Arial,sans-serif}
     body{display:flex;flex-direction:column;background:#fff}
     #map { flex: 1; }
+    .controls-row { margin-left: 10px; font-size: 14px; }
+    .controls-bottom-4 { margin-bottom: 4px; }
+    .controls-bottom-6 { margin-bottom: 6px; }
+    .controls-bottom-10 { margin-bottom: 10px; }
+    .controls-gap { margin-left: 15px; }
+    .controls-check { vertical-align: middle; }
     .leaflet-raster-canvas { position: absolute; left: 0; top: 0; pointer-events: none; }
     .leaflet-container, .leaflet-interactive, .leaflet-container canvas, .leaflet-grab, .leaflet-dragging .leaflet-grab { cursor: crosshair !important; }
     .leaflet-container:focus, .leaflet-container *:focus { outline: none !important; }
@@ -18,31 +24,22 @@
 </head>
 
 <body>
-    <div style="margin-left:10px;margin-bottom:4px;font-size:14px">Coordonnées : ORIGIN_LAT, ORIGIN_LON | Budget : BUDGET_MINUTES min | Pas : GRID_SPACING_KM km
-    <label for="hov" style="margin-left:15px">Curseur :</label>
-    <input id="hov" type="checkbox" style="vertical-align:middle">
-    <label for="mode" style="margin-left:15px">Mode :</label>
-    <input id="mode" type="checkbox" style="vertical-align:middle">
+    <div class="controls-row controls-bottom-4">Coordonnées : ORIGIN_LAT, ORIGIN_LON | Budget : BUDGET_MINUTES min | Pas : GRID_SPACING_KM km
+    <label class="controls-gap" for="hov">Curseur :</label> <input class="controls-check" id="hov" type="checkbox">
+    <label class="controls-gap" for="mode">Mode :</label> <input class="controls-check" id="mode" type="checkbox">
   </div>
 
-  <div style="margin-left:10px;margin-bottom:6px;font-size:14px">
-    <label for="dept">Départements :</label>
-    <input id="dept" type="checkbox" style="vertical-align:middle">
-    <label for="reg" style="margin-left:15px">Régions :</label>
-    <input id="reg" type="checkbox" style="vertical-align:middle">
-    <label for="reg2015" style="margin-left:15px">Régions (pre-2015) :</label>
-    <input id="reg2015" type="checkbox" style="vertical-align:middle">
+  <div class="controls-row controls-bottom-6">
+    <label for="dept">Départements :</label> <input class="controls-check" id="dept" type="checkbox">
+    <label class="controls-gap" for="reg">Régions :</label> <input class="controls-check" id="reg" type="checkbox">
+    <label class="controls-gap" for="reg2015">Régions (pre-2015) :</label> <input class="controls-check" id="reg2015" type="checkbox">
   </div>
 
-  <div style="margin-left:10px;margin-bottom:10px;font-size:14px">
-    <label for="base">Base :</label>
-    <input id="base" name="palette" type="radio" checked style="vertical-align:middle">
-    <label for="saturation" style="margin-left:15px">Saturé :</label>
-    <input id="saturation" name="palette" type="radio" style="vertical-align:middle">
-    <label for="viridis" style="margin-left:15px">Viridis :</label>
-    <input id="viridis" name="palette" type="radio" style="vertical-align:middle">
-    <label for="turbo" style="margin-left:15px">Turbo :</label>
-    <input id="turbo" name="palette" type="radio" style="vertical-align:middle">
+  <div class="controls-row controls-bottom-10">
+    <label for="base">Base :</label> <input class="controls-check" id="base" name="palette" type="radio" checked>
+    <label class="controls-gap" for="saturation">Saturé :</label> <input class="controls-check" id="saturation" name="palette" type="radio">
+    <label class="controls-gap" for="viridis">Viridis :</label> <input class="controls-check" id="viridis" name="palette" type="radio">
+    <label class="controls-gap" for="turbo">Turbo :</label> <input class="controls-check" id="turbo" name="palette" type="radio">
   </div>
 
   <div id="map"></div>
@@ -63,12 +60,11 @@
     };
     const adminLoaded = new Set();
     const BINS = [
-      '#051c66', '#092775', '#0d3284', '#113e92', '#1649a1', '#1a54b0',
-      '#1e5fbf', '#1a6dc2', '#167bc6', '#1388c9', '#0f96cc', '#17a0cd',
-      '#1fa9cd', '#27b3ce', '#2fbccf', '#3fc2cb', '#4fc9c7', '#5fcfc3',
-      '#6fd6bf', '#83dcb9', '#97e2b3', '#abe7ae', '#bfeda8', '#caf0a7',
-      '#d6f4a6', '#e1f7a6', '#ecfba5', '#f1fcaf', '#f5fdb9', '#fafec2',
-      '#ffffcc', '#ffffd4', '#ffffdd', '#ffffe5', '#ffffee'
+      '#051c66', '#092775', '#0d3284', '#113e92', '#1649a1', '#1a54b0', '#1e5fbf',
+      '#1a6dc2', '#167bc6', '#1388c9', '#0f96cc', '#17a0cd', '#1fa9cd', '#27b3ce',
+      '#2fbccf', '#3fc2cb', '#4fc9c7', '#5fcfc3', '#6fd6bf', '#83dcb9', '#97e2b3',
+      '#abe7ae', '#bfeda8', '#caf0a7', '#d6f4a6', '#e1f7a6', '#ecfba5', '#f1fcaf',
+      '#f5fdb9', '#fafec2', '#ffffcc', '#ffffd4', '#ffffdd', '#ffffe5', '#ffffee'
     ];
     const colorBands = Math.max(1, Math.ceil(BUDGET_MINUTES * 2));
 
@@ -82,6 +78,8 @@
     const modes = decode('__RASTER_MODES__', Uint8Array);
     const edges = __RASTER_EDGES__;
     const rasterBounds = __RASTER_BOUNDS__;
+    const $ = id => document.getElementById(id);
+    const listen = (id, event, handler) => $(id).addEventListener(event, handler);
     const map = L.map('map', {preferCanvas: true}).setView([ORIGIN_LAT, ORIGIN_LON], 6);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
@@ -93,26 +91,19 @@
     map.getPane('adminPane').style.zIndex = 410;
 
     function fmt(seconds) {
-      const h = Math.floor(seconds / 3600);
-      const min = Math.floor((seconds % 3600) / 60);
-      const sec = seconds % 60;
-      return h + 'h ' + String(min).padStart(2, '0') + 'min ' +
-        String(sec).padStart(2, '0') + 's';
+      return Math.floor(seconds / 3600) + 'h ' +
+        String(Math.floor(seconds % 3600 / 60)).padStart(2, '0') + 'min ' +
+        String(seconds % 60).padStart(2, '0') + 's';
     }
 
     function colorFor(minutes) {
       const ratio = Math.min(1, Math.max(0, minutes / BUDGET_MINUTES));
-      if (document.getElementById('viridis').checked) {
-        return d3.interpolateViridis(1 - ratio);
-      }
-      if (document.getElementById('turbo').checked) {
-        return d3.interpolateTurbo(ratio);
-      }
-      if (document.getElementById('saturation').checked) {
-        const t = Math.pow(ratio, 1);
-        const hue = (140 - 360 * t + 720) % 360;
+      if ($('viridis').checked) return d3.interpolateViridis(1 - ratio);
+      if ($('turbo').checked) return d3.interpolateTurbo(ratio);
+      if ($('saturation').checked) {
+        const hue = (140 - 360 * ratio + 720) % 360;
         const light = Math.max(
-          19 + 31 * Math.min(t * 2.9, 1),
+          19 + 31 * Math.min(ratio * 2.9, 1),
           40 + 6 * Math.min(minutes / 60, 1));
         return 'hsl(' + hue + ',100%,' + light + '%)';
       }
@@ -133,12 +124,10 @@
         }
         map.getPane('rasterPane').appendChild(this._canvas);
         this.redraw();
-        return this;
       },
       onRemove() {
         this._canvas.remove();
         this._map = null;
-        return this;
       },
       getEvents() {
         const events = {
@@ -180,26 +169,24 @@
         context.globalAlpha = .72;
 
         const lonCenter = (gridJMin + (GRID_WIDTH - 1) / 2) * GRID_LON_STEP;
-        const xs = [];
-        for (let col = 0; col < GRID_WIDTH; col++) {
+        const xs = Array.from({length: GRID_WIDTH}, (_, col) => {
           const j = gridJMin + col;
-          xs.push([
+          return [
             this._map.latLngToContainerPoint([
               ORIGIN_LAT, (j - .5) * GRID_LON_STEP]).x,
             this._map.latLngToContainerPoint([
               ORIGIN_LAT, (j + .5) * GRID_LON_STEP]).x,
-          ]);
-        }
-        const ys = [];
-        for (let row = 0; row < GRID_HEIGHT; row++) {
+          ];
+        });
+        const ys = Array.from({length: GRID_HEIGHT}, (_, row) => {
           const i = gridIMin + GRID_HEIGHT - 1 - row;
-          ys.push([
+          return [
             this._map.latLngToContainerPoint([
               (i + .5) * GRID_LAT_STEP, lonCenter]).y,
             this._map.latLngToContainerPoint([
               (i - .5) * GRID_LAT_STEP, lonCenter]).y,
-          ]);
-        }
+          ];
+        });
 
         let lastColor = '';
         for (let row = 0; row < GRID_HEIGHT; row++) {
@@ -209,10 +196,7 @@
             if (x1 < 0 || x0 > size.x || y1 < 0 || y0 > size.y) continue;
             const color = this._painter(row * GRID_WIDTH + col);
             if (!color) continue;
-            if (color !== lastColor) {
-              context.fillStyle = color;
-              lastColor = color;
-            }
+            if (color !== lastColor) context.fillStyle = lastColor = color;
             context.fillRect(x0, y0, x1 - x0, y1 - y0);
           }
         }
@@ -232,20 +216,19 @@
     });
 
     const rasterLayer = new RasterCanvas().addTo(map);
-    function repaintTimes() {
+    const repaintTimes = () => {
       rasterLayer.setPainter(index => {
         const seconds = times[index];
         return seconds === 65535 ? null : colorFor(seconds / 60);
       });
-    }
+    };
     repaintTimes();
+    const tip = $('tip');
+    const hideTip = () => tip.style.display = 'none';
 
     async function toggleAdmin(id, checked) {
       const item = ADMIN_LAYERS[id];
-      if (!checked) {
-        map.removeLayer(item.layer);
-        return;
-      }
+      if (!checked) return map.removeLayer(item.layer);
       if (!adminLoaded.has(id)) {
         try {
           const response = await fetch(item.url);
@@ -253,12 +236,11 @@
           L.geoJSON(await response.json(), {
             pane: 'adminPane',
             style: {color: '#000000', weight: 0.5, opacity: 0.3, fill: false},
-            interactive: false
-          }).addTo(item.layer);
+            interactive: false}).addTo(item.layer);
           adminLoaded.add(id);
         } catch (error) {
           console.error('Erreur chargement couche administrative :', error);
-          document.getElementById(id).checked = false;
+          $(id).checked = false;
           return;
         }
       }
@@ -266,12 +248,9 @@
     }
 
     function showMode(enabled) {
-      document.getElementById('tip').style.display = 'none';
-      if (enabled) {
-        rasterLayer.setPainter(index => MODE_COLORS[modes[index]] || null);
-      } else {
-        repaintTimes();
-      }
+      hideTip();
+      if (enabled) rasterLayer.setPainter(index => MODE_COLORS[modes[index]] || null);
+      else repaintTimes();
     }
 
     function cellIndex(event) {
@@ -279,23 +258,16 @@
         (event.latlng.lng - GRID_LON_MIN) / GRID_LON_STEP);
       const row = GRID_HEIGHT - 1 - Math.round(
         (event.latlng.lat - GRID_LAT_MIN) / GRID_LAT_STEP);
-      if (col < 0 || col >= GRID_WIDTH || row < 0 || row >= GRID_HEIGHT) {
-        return null;
-      }
-      return row * GRID_WIDTH + col;
+      return col >= 0 && col < GRID_WIDTH && row >= 0 && row < GRID_HEIGHT
+        ? row * GRID_WIDTH + col : null;
     }
 
-    document.getElementById('mode').addEventListener('change', e => {
-      showMode(e.target.checked);
-    });
-    Object.keys(ADMIN_LAYERS).forEach(id => {
-      document.getElementById(id).addEventListener('change', e => {
-        toggleAdmin(id, e.target.checked);
-      });
-    });
+    listen('mode', 'change', e => showMode(e.target.checked));
+    Object.keys(ADMIN_LAYERS).forEach(id =>
+      listen(id, 'change', e => toggleAdmin(id, e.target.checked)));
     document.querySelectorAll('input[name="palette"]').forEach(input => {
       input.addEventListener('change', () => {
-        if (!document.getElementById('mode').checked) repaintTimes();
+        if (!$('mode').checked) repaintTimes();
       });
     });
 
@@ -303,35 +275,21 @@
       .bindPopup('<b>ORIGIN_NAME</b><br>Origine')
       .addTo(map);
     map.on('mousemove', event => {
-      const tip = document.getElementById('tip');
       const index = cellIndex(event);
-      if (!document.getElementById('hov').checked || index === null) {
-        tip.style.display = 'none';
-        return;
-      }
-      let text;
-      if (document.getElementById('mode').checked) {
-        const mode = modes[index];
-        text = mode === 255 ? null : MODE_LABELS[mode] || 'Mode inconnu';
-      } else {
-        const seconds = times[index];
-        text = seconds === 65535 ? null : fmt(seconds);
-      }
-      if (!text) {
-        tip.style.display = 'none';
-        return;
-      }
+      if (!$('hov').checked || index === null) return hideTip();
+      const byMode = $('mode').checked;
+      const value = byMode ? modes[index] : times[index];
+      const text = byMode
+        ? (value === 255 ? null : MODE_LABELS[value] || 'Mode inconnu')
+        : (value === 65535 ? null : fmt(value));
+      if (!text) return hideTip();
       tip.textContent = text;
       tip.style.left = (event.originalEvent.clientX + 14) + 'px';
       tip.style.top = (event.originalEvent.clientY + 14) + 'px';
       tip.style.display = 'block';
     });
-    map.on('mouseout', () => {
-      document.getElementById('tip').style.display = 'none';
-    });
-    document.getElementById('hov').addEventListener('change', e => {
-      if (!e.target.checked) document.getElementById('tip').style.display = 'none';
-    });
+    map.on('mouseout', hideTip);
+    listen('hov', 'change', e => e.target.checked || hideTip());
     map.fitBounds(rasterBounds.concat([[ORIGIN_LAT, ORIGIN_LON]]), {padding: [20, 20]});
   </script>
 </body>

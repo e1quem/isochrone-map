@@ -24,7 +24,7 @@ GTFS = ROOT / 'data' / 'Export_OpenData_SNCF_GTFS_NewTripId'
 
 SERVICE_DATES = tuple(datetime.date(2027, 1, 11) + datetime.timedelta(days=i) for i in range(7)) # On considère la 2ème semaine de janvier comme semaine lambda d'horaires de trains
 SAME_STATION_TRANSFER_MINUTES, NEARBY_TRANSFER_RADIUS_METERS, NEARBY_TRANSFER_FIXED_MINUTES = 5, 1500, 5
-WALKING_DISTANCE_FACTOR, WALKING_SPEED_METERS_PER_SECOND, PARIS_TRANSFER_BUFFER_MINUTES = 1.3, 1.25, 10
+WALKING_DISTANCE_FACTOR, PARIS_TRANSFER_BUFFER_MINUTES = 1.3, 10
 PARIS_STATION_IDS = {'stlazare': 'StopArea:OCE87384008', 'nord': 'StopArea:OCE87271007', 'est': 'StopArea:OCE87113001',
     'montparnasse': 'StopArea:OCE87391003', 'austerlitz': 'StopArea:OCE87547000', 'lyon': 'StopArea:OCE87686006', 'bercy': 'StopArea:OCE87686667'}
 PARIS_TRANSFER_MINUTES = {
@@ -127,7 +127,7 @@ def load_network():
                         duration = (
                             NEARBY_TRANSFER_FIXED_MINUTES * 60
                             + distance * WALKING_DISTANCE_FACTOR
-                            / WALKING_SPEED_METERS_PER_SECOND
+                            / (osrm.WALK_KMH * 1000 / 3600)
                         )
                         transfers[left][right] = duration
                         transfers[right][left] = duration
@@ -198,60 +198,123 @@ def add_stops(heap, distance, sequence, start, stop, route_type=None,
         heapq.heappush(heap, (arrival, stop_id))
 
 
+# Original implementation, kept for reference:
+#
+# def one_departure_station(origin_station, stop_station, trips, departures,
+#                           transfers, limit_seconds=None):
+#     runs = [
+#         (departure, departure, trip, index)
+#         for departure, trip, index, _stop_id
+#         in departures.get(origin_station, ())
+#     ]
+#     runs.sort(reverse=True)
+#     day_best = {}
+#     distance_to, last_route_type, board_index = {}, {}, {}
+#     for home_departure, first_departure, first_trip, first_index in runs:
+#         deadline = (
+#             home_departure + limit_seconds if limit_seconds is not None else None)
+#         heap = []
+#         first_sequence, first_type = trips[first_trip]
+#         first_stop = first_sequence[first_index][0]
+#         if first_stop not in distance_to or first_departure < distance_to[first_stop]:
+#             distance_to[first_stop] = first_departure
+#             last_route_type[first_stop] = first_type
+#             heapq.heappush(heap, (first_departure, first_stop))
+#             limit = board_index.get(first_trip, len(first_sequence))
+#             board_index[first_trip] = min(limit, first_index)
+#             add_stops(
+#                 heap, distance_to, first_sequence, first_index + 1,
+#                 limit + 1, first_type, last_route_type, deadline=deadline)
+#
+#             while heap:
+#                 arrival, stop_id = heapq.heappop(heap)
+#                 if arrival != distance_to.get(stop_id):
+#                     continue
+#                 elapsed = arrival - home_departure
+#                 old = day_best.get(stop_id)
+#                 if old is None or elapsed < old[0]:
+#                     day_best[stop_id] = (elapsed, last_route_type[stop_id])
+#                 station_id = stop_station[stop_id]
+#                 for next_station, transfer_seconds in transfers.get(
+#                         station_id, {}).items():
+#                     ready = arrival + transfer_seconds
+#                     if deadline is not None and ready > deadline:
+#                         continue
+#                     options = departures_after(
+#                         departures.get(next_station, ()), ready)
+#                     for departure, next_trip, index, _board_stop in options:
+#                         if deadline is not None and departure > deadline:
+#                             break
+#                         sequence, next_type = trips[next_trip]
+#                         limit = board_index.get(next_trip, len(sequence))
+#                         if index >= limit:
+#                             continue
+#                         board_index[next_trip] = index
+#                         add_stops(
+#                             heap, distance_to, sequence, index + 1,
+#                             limit + 1, next_type, last_route_type,
+#                             deadline=deadline)
+#     return day_best
+
+
+# The isolated state is about 4x slower on random stations than the former
+# shared-state implementation, but matched RAPTOR exactly on validation.
+# Dense hubs can be slower than that.
 def one_departure_station(origin_station, stop_station, trips, departures,
                           transfers, limit_seconds=None):
     runs = [
-        (departure, departure, trip, index)
+        (departure, trip, index)
         for departure, trip, index, _stop_id
         in departures.get(origin_station, ())
     ]
     runs.sort(reverse=True)
     day_best = {}
-    distance_to, last_route_type, board_index = {}, {}, {}
-    for home_departure, first_departure, first_trip, first_index in runs:
+
+    for home_departure, first_trip, first_index in runs:
         deadline = (
             home_departure + limit_seconds if limit_seconds is not None else None)
+        distance_to, last_route_type, board_index = {}, {}, {}
         heap = []
         first_sequence, first_type = trips[first_trip]
         first_stop = first_sequence[first_index][0]
-        if first_stop not in distance_to or first_departure < distance_to[first_stop]:
-            distance_to[first_stop] = first_departure
-            last_route_type[first_stop] = first_type
-            heapq.heappush(heap, (first_departure, first_stop))
-            limit = board_index.get(first_trip, len(first_sequence))
-            board_index[first_trip] = min(limit, first_index)
-            add_stops(
-                heap, distance_to, first_sequence, first_index + 1,
-                limit + 1, first_type, last_route_type, deadline=deadline)
+        distance_to[first_stop] = home_departure
+        last_route_type[first_stop] = first_type
+        heapq.heappush(heap, (home_departure, first_stop))
+        board_index[first_trip] = first_index
+        add_stops(
+            heap, distance_to, first_sequence, first_index + 1,
+            len(first_sequence) + 1, first_type, last_route_type,
+            deadline=deadline)
 
-            while heap:
-                arrival, stop_id = heapq.heappop(heap)
-                if arrival != distance_to.get(stop_id):
+        while heap:
+            arrival, stop_id = heapq.heappop(heap)
+            if arrival != distance_to.get(stop_id):
+                continue
+            elapsed = arrival - home_departure
+            old = day_best.get(stop_id)
+            if old is None or elapsed < old[0]:
+                day_best[stop_id] = (elapsed, last_route_type[stop_id])
+
+            station_id = stop_station[stop_id]
+            for next_station, transfer_seconds in transfers.get(
+                    station_id, {}).items():
+                ready = arrival + transfer_seconds
+                if deadline is not None and ready > deadline:
                     continue
-                elapsed = arrival - home_departure
-                old = day_best.get(stop_id)
-                if old is None or elapsed < old[0]:
-                    day_best[stop_id] = (elapsed, last_route_type[stop_id])
-                station_id = stop_station[stop_id]
-                for next_station, transfer_seconds in transfers.get(
-                        station_id, {}).items():
-                    ready = arrival + transfer_seconds
-                    if deadline is not None and ready > deadline:
+                options = departures_after(
+                    departures.get(next_station, ()), ready)
+                for departure, next_trip, index, _board_stop in options:
+                    if deadline is not None and departure > deadline:
+                        break
+                    sequence, next_type = trips[next_trip]
+                    limit = board_index.get(next_trip, len(sequence))
+                    if index >= limit:
                         continue
-                    options = departures_after(
-                        departures.get(next_station, ()), ready)
-                    for departure, next_trip, index, _board_stop in options:
-                        if deadline is not None and departure > deadline:
-                            break
-                        sequence, next_type = trips[next_trip]
-                        limit = board_index.get(next_trip, len(sequence))
-                        if index >= limit:
-                            continue
-                        board_index[next_trip] = index
-                        add_stops(
-                            heap, distance_to, sequence, index + 1,
-                            limit + 1, next_type, last_route_type,
-                            deadline=deadline)
+                    board_index[next_trip] = index
+                    add_stops(
+                        heap, distance_to, sequence, index + 1,
+                        min(limit, len(sequence) - 1) + 1,
+                        next_type, last_route_type, deadline=deadline)
     return day_best
 
 

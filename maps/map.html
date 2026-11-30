@@ -13,6 +13,15 @@
   .leaflet-tile { outline: 1px solid transparent; }
   .leaflet-container img.leaflet-tile { mix-blend-mode: normal; }
   #tip { position: fixed; display: none; pointer-events: none; z-index: 2000; background: #fff; border: 1px solid #000; padding: 2px 5px; font-size: 12px; }
+  .controls-row { margin: 0 0 6px 10px; }
+  .controls-top { margin-top: 8px; }
+  .controls-wide { margin-bottom: 10px; }
+  .controls-label { display: inline-block; width: 95px; }
+  .controls-field { font-size: 12px; }
+  .controls-duration { width: 40px; }
+  .controls-gap { margin-left: 15px; }
+  .controls-indent { margin-left: 10px; }
+  .controls-check { vertical-align: middle; }
   input:focus { outline: none; }
   .leaflet-container:focus, .leaflet-container *:focus { outline: none !important; }
 </style>
@@ -21,50 +30,39 @@
 
 <body>
 
-<div style="margin-left: 10px; margin-bottom: 6px; margin-top: 8px;">
-  <label style="display: inline-block; width: 95px;">Départ :</label>
-  <input id="addr" size="70" style="font-size: 12px">
+<div class="controls-row controls-top">
+  <label class="controls-label">Départ :</label>
+  <input id="addr" class="controls-field" size="70">
   <button id="go">Chercher</button>
 </div>
 
-<div style="margin-left: 10px; margin-bottom: 6px;">
-  <label style="display: inline-block; width: 95px;">Destination :</label>
-  <input id="dest" size="70" style="font-size: 12px">
+<div class="controls-row">
+  <label class="controls-label">Destination :</label>
+  <input id="dest" class="controls-field" size="70">
   <button id="godest">Chercher</button>
 </div>
 
-<div style="margin-left: 10px; margin-bottom: 10px;">
-  <label style="display: inline-block; width: 95px;">Durée (min) :</label>
-  <input id="maxd" type="number" min="0" step="2" style="width: 40px; font-size: 12px">
-  <label for="opt" style="margin-left: 15px;">Optimal :</label>
-  <input id="opt" type="checkbox" style="vertical-align: middle;">
+<div class="controls-row controls-wide">
+  <label class="controls-label">Durée (min) :</label>
+  <input id="maxd" class="controls-field controls-duration" type="number" min="0" step="2">
+  <label class="controls-gap" for="opt">Optimal :</label> <input class="controls-check" id="opt" type="checkbox">
   <span id="optinfo"></span>
-  <label for="hov" style="margin-left: 15px;">Curseur :</label>
-  <input id="hov" type="checkbox" style="vertical-align: middle;">
-  <label for="avg" style="margin-left: 15px;">Durée moyenne :</label>
-  <input id="avg" type="checkbox" style="vertical-align: middle;">
-  <label for="mode" style="margin-left: 15px;">Mode :</label>
-  <input id="mode" type="checkbox" style="vertical-align: middle;">
+  <label class="controls-gap" for="hov">Curseur :</label> <input class="controls-check" id="hov" type="checkbox">
+  <label class="controls-gap" for="avg">Durée moyenne :</label> <input class="controls-check" id="avg" type="checkbox">
+  <label class="controls-gap" for="mode">Mode :</label> <input class="controls-check" id="mode" type="checkbox">
 </div>
 
-<div style="margin-bottom: 10px;">
-  <label for="dept" style="margin-left: 10px;">Départements :</label>
-  <input id="dept" type="checkbox" style="vertical-align: middle;">
-  <label for="reg" style="margin-left: 15px;">Régions :</label>
-  <input id="reg" type="checkbox" style="vertical-align: middle;">
-  <label for="reg2015" style="margin-left: 15px;">Régions (pre-2015) :</label>
-  <input id="reg2015" type="checkbox" style="vertical-align: middle;">
+<div class="controls-wide">
+  <label class="controls-indent" for="dept">Départements :</label> <input class="controls-check" id="dept" type="checkbox">
+  <label class="controls-gap" for="reg">Régions :</label> <input class="controls-check" id="reg" type="checkbox">
+  <label class="controls-gap" for="reg2015">Régions (pre-2015) :</label> <input class="controls-check" id="reg2015" type="checkbox">
 </div>
 
-<div style="margin-bottom: 10px;">
-  <label for="base" style="margin-left: 10px;">Base :</label>
-  <input id="base" name="palette" type="radio" checked style="vertical-align: middle;">
-  <label for="saturation" style="margin-left: 15px;">Saturé :</label>
-  <input id="saturation" name="palette" type="radio" style="vertical-align: middle;">
-  <label for="viridis" style="margin-left: 15px;">Viridis :</label>
-  <input id="viridis" name="palette" type="radio" style="vertical-align: middle;">
-  <label for="turbo" style="margin-left: 15px;">Turbo :</label>
-  <input id="turbo" name="palette" type="radio" style="vertical-align: middle;">
+<div class="controls-wide">
+  <label class="controls-indent" for="base">Base :</label> <input class="controls-check" id="base" name="palette" type="radio" checked>
+  <label class="controls-gap" for="saturation">Saturé :</label> <input class="controls-check" id="saturation" name="palette" type="radio">
+  <label class="controls-gap" for="viridis">Viridis :</label> <input class="controls-check" id="viridis" name="palette" type="radio">
+  <label class="controls-gap" for="turbo">Turbo :</label> <input class="controls-check" id="turbo" name="palette" type="radio">
 </div>
 
 <div id="status"></div>
@@ -92,51 +90,57 @@ const averageLayer = L.layerGroup();
 const avgMap = new Map();
 const modeLayer = L.layerGroup();
 const routeLayer = L.layerGroup().addTo(map);
+const $ = id => document.getElementById(id);
+const listen = (id, event, handler) => $(id).addEventListener(event, handler);
 const ADMIN_LAYERS = {
   dept: {url: './contents/departements.geojson', layer: L.layerGroup()},
   reg: {url: './contents/regions.geojson', layer: L.layerGroup()},
   reg2015: {url: './contents/regions-avant-redecoupage-2015.geojson', layer: L.layerGroup()},
 };
 const adminLoaded = new Set();
-const status = document.getElementById('status');
-const info = document.getElementById('info');
+const status = $('status');
+const info = $('info');
+const tip = $('tip');
 
 const BINS = [
-  [10, '#3a1a78'], [20, '#3a1a78'], [30, '#2b2088'],
-  [40, '#2b2088'], [50, '#1c2a96'], [60, '#1c2a96'],
-  [70, '#1b3ca3'], [80, '#1a4fb0'], [90, '#1a5fbc'], [100, '#1a6dc2'],
-  [110, '#167bc6'], [120, '#1388c9'], [130, '#0f96cc'], [140, '#17a0cd'],
-  [155, '#1fa9cd'], [170, '#27b3ce'], [185, '#2fbccf'], [200, '#3fc2cb'],
-  [215, '#4fc9c7'], [230, '#5fcfc3'], [245, '#6fd6bf'], [260, '#83dcb9'],
-  [275, '#97e2b3'], [290, '#abe7ae'], [305, '#bfeda8'], [320, '#caf0a7'],
-  [340, '#d6f4a6'], [360, '#e1f7a6'], [380, '#ecfba5'], [400, '#f1fcaf'],
-  [420, '#f5fdb9'], [440, '#fafec2'], [460, '#ffffcc'], [485, '#ffffd4'],
-  [505, '#ffffdd'], [515, '#ffffe5'], [525, '#ffffee']
+  [10, '#3a1a78'], [20, '#3a1a78'], [30, '#2b2088'], [40, '#2b2088'],
+  [50, '#1c2a96'], [60, '#1c2a96'], [70, '#1b3ca3'], [80, '#1a4fb0'],
+  [90, '#1a5fbc'], [100, '#1a6dc2'], [110, '#167bc6'], [120, '#1388c9'],
+  [130, '#0f96cc'], [140, '#17a0cd'], [155, '#1fa9cd'], [170, '#27b3ce'],
+  [185, '#2fbccf'], [200, '#3fc2cb'], [215, '#4fc9c7'], [230, '#5fcfc3'],
+  [245, '#6fd6bf'], [260, '#83dcb9'], [275, '#97e2b3'], [290, '#abe7ae'],
+  [305, '#bfeda8'], [320, '#caf0a7'], [340, '#d6f4a6'], [360, '#e1f7a6'],
+  [380, '#ecfba5'], [400, '#f1fcaf'], [420, '#f5fdb9'], [440, '#fafec2'],
+  [460, '#ffffcc'], [485, '#ffffd4'], [505, '#ffffdd'], [515, '#ffffe5'],
+  [525, '#ffffee'],
 ];
 
-let averageData = null;
-let marker = null, destMarker = null;
-let rowData = null, rowModes = null, cols = 0, dataOffset = 0;
-let modesDataOffset = null;
-let cellMap = new Map();
-let origin = null, destPt = null;
+let averageData = null, marker = null, destMarker = null;
+let rowData = null, rowModes = null, cols = 0, dataOffset = 0, modesDataOffset = null;
+let cellMap = new Map(), origin = null, destPt = null;
 let drawToken = 0, routeToken = 0;
 
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap'}).addTo(map);
 map.createPane('adminPane');
 map.getPane('adminPane').style.zIndex = 410;
 
-
 function esc(s) { return String(s).replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c])); }
 
 function fmt(m) {
   const totalSec = Math.round(m * 60);
-  const h = Math.floor(totalSec / 3600);
-  const min = Math.floor((totalSec % 3600) / 60);
-  return h + 'h ' + String(min).padStart(2, '0') + 'min';
+  return Math.floor(totalSec / 3600) + 'h ' +
+    String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0') + 'min';
 }
 
-const listen = (id, event, handler) => document.getElementById(id).addEventListener(event, handler);
+const hideTip = () => tip.style.display = 'none';
+const showTip = (event, text) => {
+  tip.textContent = text;
+  tip.style.left = (event.originalEvent.clientX + 14) + 'px';
+  tip.style.top = (event.originalEvent.clientY + 14) + 'px';
+  tip.style.display = 'block';
+};
+const cellAt = (lat, lon) =>
+  cellMap.get(Math.round(lat / LS) + ',' + Math.round(lon / LO));
 
 function addCell(group, i, j, color, fillOpacity) {
   const bounds = [[(i - 0.5) * LS, (j - 0.5) * LO], [(i + 0.5) * LS, (j + 0.5) * LO]];
@@ -146,18 +150,15 @@ function addCell(group, i, j, color, fillOpacity) {
 
 function paintCells(group, cells, styleFor) {
   group.clearLayers();
-  for (const cell of cells) {
-    const style = styleFor(cell);
-    if (style) addCell(group, style.i, style.j, style.color, style.opacity);
+  for (const value of cells) {
+    const cell = styleFor(value);
+    if (cell) addCell(group, cell.i, cell.j, cell.color, cell.opacity);
   }
 }
 
 async function toggleAdmin(id, checked) {
   const item = ADMIN_LAYERS[id];
-  if (!checked) {
-    map.removeLayer(item.layer);
-    return;
-  }
+  if (!checked) return map.removeLayer(item.layer);
   if (!adminLoaded.has(id)) {
     try {
       const r = await fetch(item.url);
@@ -170,7 +171,7 @@ async function toggleAdmin(id, checked) {
       adminLoaded.add(id);
     } catch (e) {
       console.error('Erreur chargement couche administrative :', e);
-      document.getElementById(id).checked = false;
+      $(id).checked = false;
       return;
     }
   }
@@ -179,11 +180,11 @@ async function toggleAdmin(id, checked) {
 
 function npyInfo(buffer) {
   const dv = new DataView(buffer);
-  const ver = dv.getUint8(6);
-  const hl = ver === 1 ? dv.getUint16(8, true) : dv.getUint32(8, true);
-  const start = ver === 1 ? 10 : 12;
-  const header = new TextDecoder().decode(new Uint8Array(buffer, start, hl));
-  const m = header.match(/\((\d+),\s*(\d+)\)/);
+  const v1 = dv.getUint8(6) === 1;
+  const hl = v1 ? dv.getUint16(8, true) : dv.getUint32(8, true);
+  const start = v1 ? 10 : 12;
+  const m = new TextDecoder().decode(new Uint8Array(buffer, start, hl))
+    .match(/\((\d+),\s*(\d+)\)/);
   if (!m) throw new Error('En-tête NPY invalide');
   return {cols: +m[2], dataOffset: start + hl};
 }
@@ -195,9 +196,7 @@ async function load() {
       .then(r => r.ok ? r.arrayBuffer() : null)
       .catch(() => null),
   ]);
-  const fullInfo = npyInfo(hb);
-  cols = fullInfo.cols;
-  dataOffset = fullInfo.dataOffset;
+  ({cols, dataOffset} = npyInfo(hb));
   if (mhb) {
     const modeInfo = npyInfo(mhb);
     if (modeInfo.cols !== cols) throw new Error('Dimensions de full_modes.npy invalides');
@@ -221,14 +220,14 @@ function snap(lat, lon) {
 }
 
 async function draw(lat, lon) {
-  const s = snap(lat, lon);
   const token = ++drawToken;
+  const s = snap(lat, lon);
+  if (!s) return;
   const a = dataOffset + s[0] * cols * 2;
   const modeRequest = modesDataOffset === null ? null : (
-    fetch(MODES_NPY, {
-      headers: {Range: 'bytes=' + (modesDataOffset + s[0] * cols) +
-        '-' + (modesDataOffset + (s[0] + 1) * cols - 1)}
-    }).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)
+    fetch(MODES_NPY, {headers: {Range: 'bytes=' + (modesDataOffset + s[0] * cols) +
+      '-' + (modesDataOffset + (s[0] + 1) * cols - 1)}})
+      .then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)
   );
   const [rb, mb] = await Promise.all([
     fetch(NPY, {headers: {Range: 'bytes=' + a + '-' + (a + cols * 2 - 1)}}).then(r => r.arrayBuffer()),
@@ -246,38 +245,34 @@ async function draw(lat, lon) {
 }
 
 function colorFor(v) {
-  if (document.getElementById('viridis').checked) return d3.interpolateViridis(1 - Math.min(v / 400, 1)); // viridis
-  if (document.getElementById('turbo').checked) return d3.interpolateTurbo(Math.min(v / 400, 1)); // turbo
+  if ($('viridis').checked) return d3.interpolateViridis(1 - Math.min(v / 400, 1));
+  if ($('turbo').checked) return d3.interpolateTurbo(Math.min(v / 400, 1));
   for (const [max, col] of BINS) if (v < max) return col;
   return '#ffffff';
 }
 
-function paintModes() {
-  layer.clearLayers();
-  map.removeLayer(layer);
-  if (!rowModes) return;
-  paintCells(modeLayer, cellMap, ([key, c]) => {
-    const mode = rowModes[c];
-    if (mode !== 0 && mode !== 1 && mode !== 2) return null;
-    const [i, j] = key.split(',').map(Number);
-    const color = mode === 0 ? '#66c2a5' : mode === 1 ? '#fc8d62' : '#8da0cb';
-    return {i, j, color, opacity: 0.65};
-  });
-  modeLayer.addTo(map);
-}
-
 function paint() {
   if (!rowData) return;
-  if (document.getElementById('avg').checked) return;
-  if (document.getElementById('mode').checked) {
+  if ($('avg').checked) return;
+  if ($('mode').checked) {
     if (rowModes) {
-      paintModes();
+      layer.clearLayers();
+      map.removeLayer(layer);
+      paintCells(modeLayer, cellMap, ([key, c]) => {
+        const mode = rowModes[c];
+        if (mode < 0 || mode > 2) return null;
+        const [i, j] = key.split(',').map(Number);
+        const color = ['#66c2a5', '#fc8d62', '#8da0cb'][mode];
+        return {i, j, color, opacity: 0.65};
+      });
+      modeLayer.addTo(map);
       return;
     }
-    document.getElementById('mode').checked = false;
+    $('mode').checked = false;
   }
-  const raw = document.getElementById('maxd').value.trim();
+  const raw = $('maxd').value.trim();
   const limit = raw === '' ? Infinity : +raw;
+  const saturation = $('saturation').checked;
   paintCells(layer, cellMap, ([key, c]) => {
     const v = rowData[c];
     const [i, j] = key.split(',').map(Number);
@@ -287,7 +282,7 @@ function paint() {
       op = 0.6;
     } else if (v > limit) {
       return null;
-    } else if (document.getElementById('saturation').checked) {
+    } else if (saturation) {
       const t = Math.pow(Math.min(v / 750, 1), 0.72);
       const hue = (140 - 400 * t + 720) % 360;
       const light = Math.max(19 + 31 * Math.min(t * 2.9, 1), 40 + 6 * Math.min(v / 60, 1));
@@ -305,33 +300,33 @@ async function toggleAverage(checked) {
     paint();
     return;
   }
-  document.getElementById('mode').checked = false;
+  $('mode').checked = false;
   map.removeLayer(modeLayer);
   map.removeLayer(layer);
-
   try {
     averageData ||= await (await fetch('./contents/average.json')).json();
-    if (!document.getElementById('avg').checked) return;
+    if (!$('avg').checked) return;
     avgMap.clear();
     const {cells, low, high} = averageData;
+    const saturation = $('saturation').checked;
+    const interpolated = $('viridis').checked || $('turbo').checked;
     paintCells(averageLayer, cells, ([i, j, v]) => {
       let color, op = 0.65;
       if (v < 0) { color = '#777'; op = 0.6; }
-      else if (document.getElementById('saturation').checked) {
+      else if (saturation) {
         const t = Math.pow((v - low) / (high - low), 0.72);
         const hue = (135 - 350 * t + 720) % 360;
         color = 'hsl(' + hue + ',100%,' + Math.max(20 + 21 * Math.min(t * 2.9, 1), 48) + '%)';
         op = 0.6;
-      } else if (document.getElementById('viridis').checked || document.getElementById('turbo').checked) {
-        color = colorFor(400 * Math.min(1, Math.max(0, (v - 180) / (515 - 180))));
-      } else color = colorFor(Math.min(524, Math.max(15, 15 + (v - 180) / (515 - 180) * (525 - 15))));
+      } else if (interpolated) color = colorFor(400 * Math.min(1, Math.max(0, (v - 180) / 335)));
+      else color = colorFor(Math.min(524, Math.max(15, 15 + (v - 180) / 335 * 510)));
       avgMap.set(i + ',' + j, v);
       return {i, j, color, opacity: op};
     });
     averageLayer.addTo(map);
   } catch (e) {
     console.error('Erreur chargement durée moyenne :', e);
-    document.getElementById('avg').checked = false;
+    $('avg').checked = false;
     layer.addTo(map);
   }
 }
@@ -339,11 +334,11 @@ async function toggleAverage(checked) {
 function toggleMode(checked) {
   if (!checked) {
     map.removeLayer(modeLayer);
-    if (!document.getElementById('avg').checked) layer.addTo(map);
+    if (!$('avg').checked) layer.addTo(map);
     paint();
     return;
   }
-  document.getElementById('avg').checked = false;
+  $('avg').checked = false;
   map.removeLayer(averageLayer);
   if (!rowData) {
     map.removeLayer(layer);
@@ -358,11 +353,12 @@ async function showDest() {
   if (destMarker) map.removeLayer(destMarker);
   destMarker = L.marker([destPt.lat, destPt.lon]).addTo(map);
   if (!rowData) { status.textContent = 'Destination placée. Choisis un départ.'; return; }
-  const c = cellMap.get(Math.round(destPt.lat / LS) + ',' + Math.round(destPt.lon / LO));
+  const c = cellAt(destPt.lat, destPt.lon);
   const v = c === undefined ? undefined : rowData[c];
   if (v === undefined || v === 65535) {
     status.textContent = 'Destination hors de la grille accessible.';
-    routeLayer.clearLayers(); info.innerHTML = '';
+    routeLayer.clearLayers();
+    info.innerHTML = '';
     return;
   }
   status.innerHTML = '<div style="margin-left: 10px;">Durée : <b>' + fmt(v) + '</b></div>';
@@ -372,7 +368,8 @@ async function showDest() {
 async function showRoute() {
   const token = ++routeToken;
   routeLayer.clearLayers();
-  info.innerHTML = '<div style="margin-left: 10px; margin-bottom: 10px;">Calcul du trajet...</div>';  let j;
+  info.innerHTML = '<div style="margin-left: 10px; margin-bottom: 10px;">Calcul du trajet...</div>';
+  let j;
   try {
     const u = '/api/itineraire?olat=' + origin.lat + '&olon=' + origin.lon + '&dlat=' + destPt.lat + '&dlon=' + destPt.lon;
     j = await (await fetch(u)).json();
@@ -389,8 +386,7 @@ async function showRoute() {
       lines.push('— Train : n°' + esc(leg.num) + ', ' + esc(leg.from) + ' - ' + esc(leg.to) + ', ' + leg.dep + ' - ' + leg.arr + ' (' + fmt(leg.min) + ')');
     }
   }
-  const sum = j.total;
-  status.innerHTML = '<div style="margin-left: 10px;">Durée : <b>' + fmt(sum) + '</b></div>';
+  status.innerHTML = '<div style="margin-left: 10px;">Durée : <b>' + fmt(j.total) + '</b></div>';
   info.innerHTML = '<div style="margin-left: 10px; padding-bottom: 10px;">' + lines.join('<br>') + '</div>';
 }
 
@@ -398,24 +394,22 @@ async function geocode(q) {
   const r = await fetch('/api/geocode/search/?limit=1&autocomplete=false&q=' + encodeURIComponent(q));
   if (!r.ok) throw new Error('Géocodeur indisponible');
   const j = await r.json();
-  const feature = j.features && j.features[0];
-  return feature ? {
-    lat: feature.geometry.coordinates[1],
-    lon: feature.geometry.coordinates[0],
-    display_name: feature.properties.label,
-  } : null;
+  const feature = j.features?.[0];
+  return feature ? {lat: feature.geometry.coordinates[1],
+    lon: feature.geometry.coordinates[0], display_name: feature.properties.label} : null;
 }
 
 async function searchInput(id, notFound) {
-  const input = document.getElementById(id);
-  const q = input.value.trim();
+  const input = $(id), q = input.value.trim();
   if (!q) return;
-  let r;
-  try { r = await geocode(q); }
-  catch (e) { status.textContent = 'Géocodeur indisponible.'; return; }
-  if (!r) { status.textContent = notFound; return; }
-  input.value = r.display_name;
-  return r;
+  try {
+    const r = await geocode(q);
+    if (r) input.value = r.display_name;
+    else status.textContent = notFound;
+    return r;
+  } catch (e) {
+    status.textContent = 'Géocodeur indisponible.';
+  }
 }
 
 async function search() {
@@ -433,12 +427,11 @@ async function searchDest() {
 let optTimer = null;
 
 async function optimise() {
-  const raw = document.getElementById('maxd').value.trim();
-  const info2 = document.getElementById('optinfo');
-  if (!document.getElementById('opt').checked || raw === '') { info2.textContent = ''; paint(); return; }
+  const raw = $('maxd').value.trim(), info2 = $('optinfo');
+  if (!$('opt').checked || raw === '') { info2.textContent = ''; paint(); return; }
   const r = await (await fetch('/api/optimum?max=' + encodeURIComponent(raw))).json();
   if (r.error) { info2.textContent = r.error; return; }
-  document.getElementById('addr').value = r.lat.toFixed(5) + ', ' + r.lon.toFixed(5);
+  $('addr').value = r.lat.toFixed(5) + ', ' + r.lon.toFixed(5);
   info2.textContent = '';
   await draw(r.lat, r.lon);
 }
@@ -458,7 +451,7 @@ listen('mode', 'change', e => toggleMode(e.target.checked));
 
 document.querySelectorAll('input[name="palette"]').forEach(input => {
   input.addEventListener('change', () => {
-    if (document.getElementById('avg').checked) toggleAverage(true);
+    if ($('avg').checked) toggleAverage(true);
     else paint();
   });
 });
@@ -483,7 +476,7 @@ listen('dest', 'input', e => {
 });
 
 async function clickStart(lat, lon) {
-  const box = document.getElementById('addr');
+  const box = $('addr');
   box.value = lat.toFixed(5) + ', ' + lon.toFixed(5);
   draw(lat, lon);
   try {
@@ -499,43 +492,37 @@ map.on('click', e => clickStart(e.latlng.lat, e.latlng.lng));
 
 map.on('zoomend', () => {
   const on = map.getZoom() < 6;
-  layer.eachLayer(r => r.setStyle({stroke: on}));
-  averageLayer.eachLayer(r => r.setStyle({stroke: on}));
-  modeLayer.eachLayer(r => r.setStyle({stroke: on}));
+  [layer, averageLayer, modeLayer].forEach(
+    group => group.eachLayer(r => r.setStyle({stroke: on})));
 });
 
 map.on('mousemove', e => {
-  const tip = document.getElementById('tip');
-  const avgMode = document.getElementById('avg').checked;
-  const modeMode = document.getElementById('mode').checked;
-  if (!document.getElementById('hov').checked || (!avgMode && !modeMode && !rowData)) { tip.style.display = 'none'; return; }
+  const avgMode = $('avg').checked;
+  const modeMode = $('mode').checked;
+  if (!$('hov').checked || (!avgMode && !modeMode && !rowData)) return hideTip();
   const key = Math.round(e.latlng.lat / LS) + ',' + Math.round(e.latlng.lng / LO);
   let v;
   if (modeMode) {
     const c = cellMap.get(key);
-    if (!rowModes || c === undefined) { tip.style.display = 'none'; return; }
+    if (!rowModes || c === undefined) return hideTip();
     v = rowModes[c];
     tip.textContent = v === 0 ? 'Voiture' : v === 1 ? 'Voiture & train' :
       v === 2 ? 'Équivalent' : 'inconnu';
   } else if (avgMode) {
     v = avgMap.get(key);
-    if (v === undefined) { tip.style.display = 'none'; return; }
+    if (v === undefined) return hideTip();
     tip.textContent = v < 0 ? 'données insuffisantes' : fmt(v);
   } else {
     const c = cellMap.get(key);
-    if (c === undefined) { tip.style.display = 'none'; return; }
+    if (c === undefined) return hideTip();
     v = rowData[c];
     tip.textContent = v === 65535 ? 'inaccessible' : fmt(v);
   }
-  tip.style.left = (e.originalEvent.clientX + 14) + 'px';
-  tip.style.top = (e.originalEvent.clientY + 14) + 'px';
-  tip.style.display = 'block';
+  showTip(e, tip.textContent);
 });
 
-map.on('mouseout', () => { document.getElementById('tip').style.display = 'none'; });
-listen('hov', 'change', e => {
-  if (!e.target.checked) document.getElementById('tip').style.display = 'none';
-});
+map.on('mouseout', hideTip);
+listen('hov', 'change', e => e.target.checked || hideTip());
 load();
 
 </script>

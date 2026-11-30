@@ -272,9 +272,9 @@ class Handler(SimpleHTTPRequestHandler):
 
 def main():
     os.chdir(ROOT)
-    server = ThreadingHTTPServer(('', 8000), Handler)
+    server = ThreadingHTTPServer(('127.0.0.1', 8000), Handler)
     if not DEBUG:
-        print('Serveur actif : http://localhost:8000/maps/map.html', flush=True)
+        print('Serveur actif : http://127.0.0.1:8000/maps/map.html', flush=True)
     server.serve_forever()
 
 

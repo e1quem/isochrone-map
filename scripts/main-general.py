@@ -4,7 +4,6 @@ import subprocess
 import argparse
 import datetime
 from threading import Event, Thread
-import shutil
 import time
 import json
 import math
@@ -23,16 +22,11 @@ DEFAULT_OSRM_URL = 'http://127.0.0.1:5010'
 DATASET_FORMAT_VERSION = 4
 
 
-def physical_memory():
-    try:
-        return os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')
-    except (AttributeError, OSError, ValueError):
-        return None
-
-
 def validate_inputs(step, paths):
     if not math.isfinite(step) or step <= 0:
         raise ValueError('Le pas doit être un nombre fini strictement positif')
+    if step < 5:
+        raise ValueError('Le pas doit être au moins 5 km') # otherwise computation becomes impossible given current method
     gtfs_files = [
         'calendar_dates.txt', 'routes.txt', 'stops.txt',
         'stop_times.txt', 'trips.txt',
@@ -40,15 +34,6 @@ def validate_inputs(step, paths):
     missing = [name for name in gtfs_files if not (GTFS / name).is_file()]
     if missing:
         raise FileNotFoundError('Fichiers GTFS absents: ' + ', '.join(missing))
-
-    free = shutil.disk_usage(ROOT).free
-    if free < 6 * 1024 ** 3:
-        raise RuntimeError(
-            f'Espace disque insuffisant: {free / 1024 ** 3:.1f} Gio libres, '
-            '6 Gio requis')
-    memory = physical_memory()
-    if memory is not None and memory < 2 * 1024 ** 3:
-        raise RuntimeError('Mémoire insuffisante: 2 Gio requis')
     paths['dataset'].mkdir(parents=True, exist_ok=True)
     paths['work'].mkdir(parents=True, exist_ok=True)
 
@@ -123,7 +108,7 @@ def ensure_osrm(process, url, base, log_path):
 
 
 def routing_base(explicit):
-    return osrm.find_base(explicit) if explicit else osrm.profile_base('car') # on utilise car parce que foot existe également
+    return osrm.find_base(explicit) if explicit else osrm.profile_base('car')
 
 
 def run_osrm_stage(label, arguments, env, process, url, base, log_path, stage_label=None):
@@ -273,7 +258,7 @@ def pending_stages(paths):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('pas', type=float, help='pas de grille en km, par exemple 5')
+    parser.add_argument('pas', type=float, help='pas de grille en km, minimum 5')
     parser.add_argument('--serve', action='store_true',
                         help='démarrer la carte web après validation')
     parser.add_argument('--osrm-base', type=Path,

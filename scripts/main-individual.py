@@ -15,7 +15,7 @@ sys.path.insert(0, str(SCRIPTS))
 from individual.isochrone import cleanup_temporary_files, paths as individual_paths
 from general import osrm
 
-CAR_URL, FOOT_URL = os.environ.get('OSRM_CAR_URL', 'http://127.0.0.1:5012'), os.environ.get('OSRM_FOOT_URL', 'http://127.0.0.1:5011')
+CAR_URL = os.environ.get('OSRM_CAR_URL', 'http://127.0.0.1:5012')
 
 
 def start_spinner(message):
@@ -116,7 +116,6 @@ def main():
               '--budget', str(args.budget)]
     env = os.environ | {
         'OSRM_CAR_URL': CAR_URL,
-        'OSRM_FOOT_URL': FOOT_URL,
         'ISOCHRONE_PIPELINE': '1',
     }
     services = []
@@ -126,19 +125,19 @@ def main():
         if not args.debug and sys.stdout.isatty():
             spinner = start_spinner('')
         car_log = ROOT / 'data' / 'temp' / 'osrm-car.log'
-        foot_log = ROOT / 'data' / 'temp' / 'osrm-foot.log'
         car_process = osrm.start(
             CAR_URL, osrm.profile_base('car'), car_log)
         services.append(
             (car_process, car_log if car_process is not None else None))
-        foot_process = osrm.start(
-            FOOT_URL, osrm.profile_base('foot'), foot_log)
-        services.append(
-            (foot_process, foot_log if foot_process is not None else None))
         stations_started = time.perf_counter()
-        run_script('individual/stations.py', [
-            *common, '--pas', str(args.pas),
-        ], env)
+        try:
+            run_script('individual/stations.py', [
+                *common, '--pas', str(args.pas),
+            ], env)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode == 2:
+                return 1
+            raise
         stations_seconds = time.perf_counter() - stations_started
         jours_started = time.perf_counter()
         run_script('general/trainTransit.py', ['sweep', *common], env)

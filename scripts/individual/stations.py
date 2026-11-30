@@ -15,9 +15,8 @@ from general import console, osrm
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TEMP_DIR = os.path.join(ROOT, 'data/temp')
 STOPS_CSV = os.path.join(ROOT, 'data', 'Export_OpenData_SNCF_GTFS_NewTripId', 'stops.txt')
-MAX_DESTINATIONS, MAX_CAR_KMH, MAX_FOOT_KMH = 500, 150, 6
+MAX_DESTINATIONS, MAX_CAR_KMH = 500, 150
 CAR_URL = os.environ.get('OSRM_CAR_URL', osrm.URL)
-FOOT_URL = os.environ.get('OSRM_FOOT_URL', 'http://127.0.0.1:5011')
 
 
 def access_times(origin, stations, snap_limit_m, budget_seconds, url):
@@ -94,21 +93,26 @@ def main():
     origin = {'name': args.nom, 'lat': args.lat, 'lon': args.lon}
     mode_times = {}
 
-    for mode, url, max_kmh in (
-            ('voiture', CAR_URL, MAX_CAR_KMH), ('pied', FOOT_URL, MAX_FOOT_KMH)):
-        radius_km = args.budget / 60 * max_kmh
-        candidates = [
-            station for station in stations
-            if osrm.haversine_km(
-                args.lat, args.lon, station['_lat'], station['_lon'])
-            <= radius_km]
-        mode_times[mode] = access_times(
-            origin, candidates, snap_limit_m, args.budget * 60, url)
+    car_candidates = [
+        station for station in stations
+        if osrm.haversine_km(
+            args.lat, args.lon, station['_lat'], station['_lon'])
+        <= args.budget / 60 * MAX_CAR_KMH]
+    mode_times['voiture'] = access_times(
+        origin, car_candidates, snap_limit_m, args.budget * 60, CAR_URL)
+
+    budget_seconds = args.budget * 60
+    mode_times['pied'] = {}
+    for station in stations:
+        seconds = osrm.haversine_km(
+            args.lat, args.lon, station['_lat'], station['_lon']
+        ) / osrm.WALK_KMH * 3600
+        if seconds <= budget_seconds:
+            mode_times['pied'][station['stop_id']] = seconds
 
     if not any(mode_times.values()):
-        raise RuntimeError(
-            f'Aucune gare accessible en voiture ou à pied depuis '
-            f'l’origine, seuil de snap {snap_limit_m:.0f} m')
+        print('Coordonnées trop isolées', file=sys.stderr, flush=True)
+        return 2
 
     kept = []
     for station in stations:
@@ -154,4 +158,4 @@ def main():
 
 if __name__ == '__main__':
     console.install_silent_exit()
-    main()
+    sys.exit(main())

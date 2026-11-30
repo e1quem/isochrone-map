@@ -14,8 +14,7 @@ TOOLS = (
     'osrm-routed')
 FULL_OSM = re.compile(r'france-(\d{6})\.osm\.pbf')
 ROUTES_OSM = re.compile(r'france-routes-(\d{6})\.osm\.pbf')
-WAYS_OSM = re.compile(r'france-ways-(\d{6})\.osm\.pbf')
-TOTAL_STEPS = 6
+TOTAL_STEPS = 4
 
 CAR_HIGHWAYS = ','.join((
     'busway', 'construction', 'living_street', 'motorway', 'motorway_link',
@@ -47,17 +46,13 @@ if missing:
 # Réutiliser les filtres existants sans conserver le PBF complet
 OSM_DIR.mkdir(parents=True, exist_ok=True)
 routes = None
-ways = None
 for path in sorted(OSM_DIR.glob('france-routes-*.osm.pbf'), reverse=True):
     match = ROUTES_OSM.fullmatch(path.name)
     if match:
-        candidate = OSM_DIR / f'france-ways-{match.group(1)}.osm.pbf'
-        if candidate.is_file():
-            routes, ways = path, candidate
-            stamp = match.group(1)
-            full = OSM_DIR / f'france-{stamp}.osm.pbf'
-            print(f'[1/{TOTAL_STEPS}] OSM ignoré', flush=True)
-            break
+        routes = path
+        full = OSM_DIR / f'france-{match.group(1)}.osm.pbf'
+        print(f'[1/{TOTAL_STEPS}] OSM ignoré', flush=True)
+        break
 
 if routes is None:
     full = OSM_DIR / 'france-261030.osm.pbf'
@@ -91,63 +86,51 @@ if routes is None:
     match = FULL_OSM.fullmatch(full.name)
     stamp = match.group(1) if match else 'latest'
     routes = OSM_DIR / f'france-routes-{stamp}.osm.pbf'
-    ways = OSM_DIR / f'france-ways-{stamp}.osm.pbf'
     print(
         f'[1/{TOTAL_STEPS}] OSM présent : /{full.relative_to(ROOT)}',
         flush=True)
 
 # Utilisation du car.lua custom, avec une réduction de 0.95 au lieu de 0.8 pour la vitesse
-for step, (target, label, filters) in enumerate((
-        (routes, 'routes', (
-            f'w/highway={CAR_HIGHWAYS}',
-            'w/route=ferry,shuttle_train',
-            'r/type=restriction')),
-        (ways, 'voies piétonnes', (
-            'nw/highway',
-            'w/route=ferry',
-            'r/type=restriction'))), start=2):
-    if target.is_file() and target.stat().st_size:
-        print(
-            f'[{step}/{TOTAL_STEPS}] Osmium {label} présent : '
-            f'/{target.relative_to(ROOT)}',
-            flush=True)
-        continue
+if routes.is_file() and routes.stat().st_size:
     print(
-        f'[{step}/{TOTAL_STEPS}] Extraction des {label} avec Osmium',
+        f'[2/{TOTAL_STEPS}] Osmium routes présent : '
+        f'/{routes.relative_to(ROOT)}',
         flush=True)
-    partial = target.with_name(f'{target.name}.part')
+else:
+    print(
+        f'[2/{TOTAL_STEPS}] Extraction des routes avec Osmium',
+        flush=True)
+    partial = routes.with_name(f'{routes.name}.part')
     subprocess.run([
-        'osmium', 'tags-filter', '-O', '-f', 'pbf', '-o', partial, full, *filters,
+        'osmium', 'tags-filter', '-O', '-f', 'pbf', '-o', partial, full,
+        f'w/highway={CAR_HIGHWAYS}',
+        'w/route=ferry,shuttle_train',
+        'r/type=restriction',
     ], check=True)
-    os.replace(partial, target)
+    os.replace(partial, routes)
 
 if full.is_file():
     print(
-        f'[4/{TOTAL_STEPS}] OSM supprimé',
+        f'[3/{TOTAL_STEPS}] OSM supprimé',
         flush=True)
     full.unlink()
 else:
-    print(f'[4/{TOTAL_STEPS}] OSM déjà supprimé', flush=True)
+    print(f'[3/{TOTAL_STEPS}] OSM déjà supprimé', flush=True)
 
-# Séquentiel, les extractions consomment beaucoup de RAM
-for step, label, source, profile, output_dir in (
-        (5, 'Voiture', routes, PROFILES / 'car.lua', OSRM_DIR / 'car'),
-        (6, 'Piéton', ways, PROFILES / 'foot.lua', OSRM_DIR / 'foot')):
-    completed = next(output_dir.glob('*.osrm.mldgr'), None)
-    if completed is not None:
-        print(
-            f'[{step}/{TOTAL_STEPS}] OSRM {label} présent : '
-            f'/{output_dir.relative_to(ROOT)}',
-            flush=True)
-    else:
-        print(
-            f'[{step}/{TOTAL_STEPS}] Extraction OSRM {label.lower()}',
-            flush=True)
-        output_dir.mkdir(parents=True, exist_ok=True)
-        base = output_dir / f'{source.name.removesuffix(".osm.pbf")}.osrm'
-        subprocess.run(
-            ['osrm-extract', '-p', profile, '-o', base, source], check=True)
-        subprocess.run(['osrm-partition', base], check=True)
-        subprocess.run(['osrm-customize', base], check=True)
-        if not Path(f'{base}.mldgr').is_file():
-            raise SystemExit(f'Construction OSRM incomplète: {base}')
+car_dir = OSRM_DIR / 'car'
+if next(car_dir.glob('*.osrm.mldgr'), None) is not None:
+    print(
+        f'[4/{TOTAL_STEPS}] OSRM voiture présent : '
+        f'/{car_dir.relative_to(ROOT)}',
+        flush=True)
+else:
+    print(f'[4/{TOTAL_STEPS}] Extraction OSRM voiture', flush=True)
+    car_dir.mkdir(parents=True, exist_ok=True)
+    base = car_dir / f'{routes.name.removesuffix(".osm.pbf")}.osrm'
+    subprocess.run(
+        ['osrm-extract', '-p', PROFILES / 'car.lua', '-o', base, routes],
+        check=True)
+    subprocess.run(['osrm-partition', base], check=True)
+    subprocess.run(['osrm-customize', base], check=True)
+    if not Path(f'{base}.mldgr').is_file():
+        raise SystemExit(f'Construction OSRM incomplète: {base}')

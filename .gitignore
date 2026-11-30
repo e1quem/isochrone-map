@@ -1,6 +1,5 @@
 data/osm
 data/osrm/car
-data/osrm/foot
 data/france-5km/
 .DS_Store
 __pycache__/

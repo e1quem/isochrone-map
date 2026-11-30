@@ -1,74 +1,48 @@
-# isochrone-map
+# Discrete Multimodal Isochrones
 
-## Dataset web compact
+##  Introduction
+Most maps tell us a story about physical space. Isochrones shed light on space-time, the one experienced in daily accessibilty and one that relies on pedestrian ways, roads, and public transportation networks.
 
-Le dataset pré-calculé est regroupé sous `data/france-5km/` :
+## Literature review
 
-- `manifest.json` : paramètres, dimensions et tailles de fichiers ;
-- `transit.npz` : matrice train et identifiants des gares ;
-- `access.npz` : matrices gare-cellule et cellule-gare ;
-- `index.npz` : clés de grille et compteurs ;
-- `full.npy` : matrice finale utilisée par la carte ;
-- `full_modes.npy` : mode du meilleur trajet (`0` voiture, `1` train, `2` écart inférieur à 5 minutes).
 
-La matrice directe temporaire est supprimée après construction.
-Le serveur expose les clés via `/api/index` et la matrice finale via `/dataset/full.npy`.
 
-## Données OSM et OSRM
 
-Installer les outils externes :
 
+
+### Data
+For train schedules, most needed for a train/car multimodal isochrone map, we rely on the [transport.data.gouv.fr SNCF timetables](https://transport.data.gouv.fr/datasets/horaires-sncf). As for the geographical data, we use the latest Open Street Map release of France, available thanks to the efforts of the OSM community [here](https://download.geofabrik.de/europe/index.html). 
+
+### Replication
+Replication follows a few easy steps in order to obtain all necessary data. Total size of the final folder will be 13 GB, most of this coming from heavy OSM files that can be deleted and regenerated whenever needed. 16 GB of RAM is sufficient to build all the required files.
+  
+1. Clone this repository.
+2. Make sure you have Python 3.14.5 installed.  
+3. In your terminal, ``cd`` in the path of your clone and install the requirements with :
 ```bash
-# macOS
-brew install osmium-tool osrm-backend
-
-# Debian / Ubuntu
-sudo apt install osmium-tool osrm-backend
+pip install requirements.txt
+```
+4. Run the building script, that will automatically (1) download the latest OSM release from [geofabrik.de](https://www.geofabrik.de) (5.1 GB), (2) extract all needed routes from the file using Osmium (RAM intensive, will produce a 680 MB file), (3) delete the initial 5 GB OSM file and (4) build ``/data/osrm/car`` (RAM intensive, will produce a 9.9 GB file).
+```bash  
+python data/build.py
 ```
 
-`data/build.py` tente cette installation automatiquement avec Homebrew ou APT
-si un outil manque.
-
-Construire les réseaux voiture et piéton, dans cet ordre :
-
-```bash
-python3 data/build.py
+### Use
+Once the replication process is over, you can start generating individual isochrones. ``scripts/main-individual.py`` is a pipeline that produces high granularity (250 meters) and low budget (60 minutes) isochrones, meant for local vizualisation.  
+It is used using:  
+```bash  
+python scripts/main-individual.py --nom {Name} --coord {xx.xxxxx,yy.yyyyy}
 ```
+Run time is about 3 to 6 minutes, using the default 6 workers. Additional arguments include --pas, which takes granularity values (minimum is 0.25km), --budget {} which is by default set to 60, --workers {} that sets the amount of workers, and --debug to check the process.  
+You'll be ablet to find the resulting HTML file in ``maps/output``. 
 
-Le script télécharge le dernier extrait Geofabrik France s'il n'y a pas déjà
-un PBF France dans `data/osm`, crée les extraits `routes` et `ways` avec
-Osmium, puis construit `data/osrm/car` et `data/osrm/foot`. Il réutilise les
-étapes déjà terminées. Le profil `foot.lua` est versionné avec le projet et
-correspond à `osrm-backend` 26.10.0 ; construction et lancement doivent utiliser
-cette même version.
-
-## Commandes
-
-Construction, validation et serveur en une commande :
-
+For a general map of France, we basically pre-calculate map such as the one produced by ``main-individual``, only changing the initial coordinates to cover the entirety of France. This process would be extremely long with a granularity of 250m, we hence set it to 5km. Using :
 ```bash
-python3 scripts/main-general.py 5
-python3 scripts/main-general.py 5 --serve
-python3 scripts/main-general.py 5 --debug
+python scripts/main-general 5
 ```
-
-Par défaut, chaque étape affiche une barre de progression. `--debug` affiche
-les journaux détaillés à la place des barres. En mode serveur, les requêtes HTTP
-ne sont affichées qu'avec `--debug`.
-
-Le serveur utilise l'API de géocodage de la Géoplateforme pour rechercher une
-adresse ou convertir des coordonnées en adresse. Aucun service local
-supplémentaire n'est nécessaire ; seules les limites d'usage de l'IGN
-s'appliquent.
-
-Le pipeline détecte les étapes absentes et la version du format.
-Il démarre OSRM si nécessaire, réutilise une instance existante et arrête
-uniquement le processus qu'il a lui-même lancé.
-Les logs OSRM sont supprimés après l'arrêt.
-
-Carte depuis un point :
-
+You will be able to pre-compute and generate an isochrone covering the entirety of France at the 5km granularity. This process is long, taking about 10 hours of computations : it is ideal for an overnight computation. To see the result, use :
 ```bash
-python3 scripts/main-individual.py --nom DijonTest --coord 47.329858,5.040441
+python scripts/main-general 5 --serve
 ```
-
+Which will start a local server at http://127.0.0.1:8000/maps/map.html that you will be able to access locally from your browser in order to discover the map you've just created.
+ 

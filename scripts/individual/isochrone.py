@@ -24,11 +24,9 @@ TEMP_DIR = os.path.join(ROOT, 'data', 'temp')
 BUDGET_MINUTES, GRID_SPACING_KM, GRID_LAT_STEP, GRID_LON_STEP, COARSE_SPACING_KM, CAR_ACCESS = None, None, None, None, None, None
 ACCESS_KEYS, STATION_ACCESS_ROWS, STOP_TO_STATION = None, {}, {}
 CAR_URL = os.environ.get('OSRM_CAR_URL', osrm.URL)
-FOOT_URL = os.environ.get('OSRM_FOOT_URL', 'http://127.0.0.1:5011')
-MODE_SPEED_KMH = {'voiture': MAX_CAR_KMH, 'pied': 6}
 MODE_BITS = {'voiture': 1, 'pied': 2}
 MODE_CODES = {1: 0, 2: 1, 5: 2, 6: 3, 7: 4, 3: 5} # Code pour les différentes combinaisons multimodales possibles
-MODE_LABELS = ('Voiture', 'Piéton', 'Voiture & Train', 'Piéton & Train', 'Piéton & Voiture & Train', 'Voiture & Piéton (estimation)')
+MODE_LABELS = ('Voiture', 'Piéton (estimation)', 'Voiture & Train', 'Piéton & Train (estimation)', 'Piéton & Voiture & Train (estimation)', 'Voiture & Piéton (estimation)')
 MODE_TIE_MASKS = (2, 6, 7, 3, 5, 1)
 MODE_RANK_BY_MASK = np.full(256, 255, dtype=np.uint8)
 MODE_RANK_BY_CODE = np.full(len(MODE_LABELS), 255, dtype=np.uint8)
@@ -205,7 +203,7 @@ def fine_destinations(coarse_keys, coarse_lat_step, coarse_lon_step):
 
 def origin_coarse_keys(source, errors):
     coarse = build_destinations(
-        [source], ACCESS_LAT_STEP, ACCESS_LON_STEP,MODE_SPEED_KMH['voiture'])
+        [source], ACCESS_LAT_STEP, ACCESS_LON_STEP, MAX_CAR_KMH)
     keys = sorted(coarse)
 
     if not keys:return None
@@ -218,8 +216,8 @@ def origin_coarse_keys(source, errors):
     remaining = remaining_seconds(source)
     snap_limit_m = GRID_SPACING_KM * 2000
     margin = (
-        ACCESS_SPACING_KM * 3600 / MODE_SPEED_KMH['voiture']
-        + 2 * snap_limit_m * 3.6 / MODE_SPEED_KMH['voiture'])
+        ACCESS_SPACING_KM * 3600 / MAX_CAR_KMH
+        + 2 * snap_limit_m * 3.6 / MAX_CAR_KMH)
 
     reached = {
         key
@@ -455,8 +453,9 @@ def car_boundary_sources(state):
     return sources
 
 
-def estimate_walk_from_contour(result, sources):
-    step_seconds = GRID_SPACING_KM / 3 * 3600  # Walking speed, set to 3kmh
+# shortcut: grid walking at 3 km/h ignores barriers; add foot routing for operational accuracy.
+def estimate_walk(result, sources):
+    step_seconds = GRID_SPACING_KM / osrm.WALK_KMH * 3600
     diagonal_seconds = step_seconds * math.sqrt(2)
     neighbors = (
         (1, 0, step_seconds), (-1, 0, step_seconds),
@@ -476,9 +475,20 @@ def estimate_walk_from_contour(result, sources):
 
     for source in sources:
         key = source['key']
+        if not (
+                bounds[0] <= key[0] <= bounds[1]
+                and bounds[2] <= key[1] <= bounds[3]):
+            continue
         mask = source['path_mask'] | MODE_BITS['pied']
-        best[key] = (source['seconds'], mask)
-        heapq.heappush(heap, (source['seconds'], key[0], key[1], mask))
+        old = best.get(key)
+        if (old is None
+            or source['seconds'] < old[0]
+            or (
+                source['seconds'] == old[0]
+                and MODE_RANK_BY_MASK[mask] < MODE_RANK_BY_MASK[old[1]])):
+            best[key] = (source['seconds'], mask)
+            heapq.heappush(
+                heap, (source['seconds'], key[0], key[1], mask))
 
     while heap:
         total, i, j, mask = heapq.heappop(heap)
@@ -535,18 +545,16 @@ def process_block(block_number, sources, workers):
 
     for source in sources:
         source['profiles'] = []
-        for mode, url in (('voiture', CAR_URL), ('pied', FOOT_URL)):
-            snap = osrm.nearest_distance(source, result['errors'], url)
-            if snap is None:
-                result['complete'] = False
-            elif snap <= snap_limit_m:
-                source['profiles'].append(mode)
+        snap = osrm.nearest_distance(source, result['errors'], CAR_URL)
+        if snap is None:
+            result['complete'] = False
+        elif snap <= snap_limit_m:
+            source['profiles'].append('voiture')
         if source['profiles']:
             valid_sources.append(source)
     result['valid_source_count'] = len(valid_sources)
 
     result['coarse_destinations'] = 0
-    urls = dict((('voiture', CAR_URL), ('pied', FOOT_URL)))
     car_sources = [
         source for source in valid_sources if 'voiture' in source['profiles']]
     car_state = None
@@ -560,7 +568,7 @@ def process_block(block_number, sources, workers):
             if reached is None:
                 fine_map.update(build_destinations(
                     [source], GRID_LAT_STEP, GRID_LON_STEP,
-                    MODE_SPEED_KMH['voiture']))
+                    MAX_CAR_KMH))
             else:
                 coarse.update(reached)
                 for point in fine_destinations(
@@ -572,7 +580,7 @@ def process_block(block_number, sources, workers):
         car_state = new_mode_state(car_fine)
         car_tasks = list(query_tasks(
             'voiture', car_sources, car_fine, snap_limit_m,
-            urls['voiture'], MODE_SPEED_KMH['voiture']))
+            CAR_URL, MAX_CAR_KMH))
         car_progress = console.progress(
             total=len(car_tasks), desc='OSRM car ')
         run_task_batch(
@@ -581,40 +589,22 @@ def process_block(block_number, sources, workers):
         car_progress.close()
         merge_state_results(result, car_state)
 
-    car_reached = set()
-    if car_state is not None:
-        car_reached = {
-            car_state['fine'][d][0]
-            for d in np.flatnonzero(
-                car_state['best'] <= BUDGET_MINUTES * 60)
+    walk_sources = [
+        {
+            **source,
+            'key': (
+                round(source['lat'] / GRID_LAT_STEP),
+                round(source['lon'] / GRID_LON_STEP)),
+            'path_mask': source_path_mask(source),
         }
-    foot_sources = [
-        source for source in valid_sources if 'pied' in source['profiles']]
-    if foot_sources:
-        foot_fine_map = build_destinations(
-            foot_sources, GRID_LAT_STEP, GRID_LON_STEP, MODE_SPEED_KMH['pied'])
-        foot_fine_map = {
-            key: point for key, point in foot_fine_map.items()
-            if key not in car_reached
-        }
-        foot_fine = [foot_fine_map[key] for key in sorted(foot_fine_map)]
-        result['destinations'] += len(foot_fine)
-        foot_state = new_mode_state(foot_fine)
-        foot_tasks = list(query_tasks(
-            'pied', foot_sources, foot_fine, snap_limit_m,
-            urls['pied'], MODE_SPEED_KMH['pied']))
-        foot_progress = console.progress(
-            total=len(foot_tasks), desc='Crow-fly ')
-        run_task_batch(
-            foot_tasks, {'pied': foot_state}, block_number,
-            snap_limit_m, workers, foot_progress)
-        foot_progress.close()
-        merge_state_results(result, foot_state)
+        for source in sources if remaining_seconds(source) > 0
+    ]
     if car_state is not None:
-        boundary = car_boundary_sources(car_state)
-        explored = estimate_walk_from_contour(result, boundary)
+        walk_sources.extend(car_boundary_sources(car_state))
+    if walk_sources:
+        explored = estimate_walk(result, walk_sources)
         console.debug(
-            f'ESTIMATION_PIETON contour_sources={len(boundary)} '
+            f'ESTIMATION_PIETON sources={len(walk_sources)} '
             f'destinations={explored}')
     result['elapsed_seconds'] = time.perf_counter() - started
     result['table_seconds'] = sum(packet['seconds'] for packet in result['packets'])
@@ -808,6 +798,7 @@ def run_full(blocks, args, output_paths):
     signature = {
         'name': args.nom, 'lat': args.lat, 'lon': args.lon,
         'budget_minutes': BUDGET_MINUTES, 'pas_km': GRID_SPACING_KM,
+        'walk_kmh': osrm.WALK_KMH,
         'pas_grossier_km': COARSE_SPACING_KM,
         'access_pas_km': ACCESS_SPACING_KM,
         'block_sources': block_sources}
