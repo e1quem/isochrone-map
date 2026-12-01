@@ -71,6 +71,7 @@
 <div id="tip"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/proj4@2.19.10/dist/proj4.js"></script>
 
 <!-- D3 for color -->
 <script src="https://unpkg.com/d3-color@3"></script> 
@@ -78,9 +79,8 @@
 <script src="https://unpkg.com/d3-scale-chromatic@3"></script>
 <script>
 
-const LAT_REF = 48.584972694523586;
-const LS = 5 / 111.195;
-const LO = 5 / (111.195 * Math.cos(LAT_REF * Math.PI / 180));
+const GRID_CRS = '+proj=laea +lat_0=52 +lon_0=10 +x_0=4321000 +y_0=3210000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs +type=crs';
+let STEP_M = 5000;
 const NPY = '/dataset/full.npy';
 const MODES_NPY = '/dataset/full_modes.npy';
 const map = L.map('map', { minZoom: 6, zoomSnap: 0.5}).setView([46.6, 2.5], 6.5);
@@ -139,12 +139,25 @@ const showTip = (event, text) => {
   tip.style.top = (event.originalEvent.clientY + 14) + 'px';
   tip.style.display = 'block';
 };
-const cellAt = (lat, lon) =>
-  cellMap.get(Math.round(lat / LS) + ',' + Math.round(lon / LO));
+const gridIndex = (lat, lon) => {
+  const [x, y] = proj4('EPSG:4326', GRID_CRS, [lon, lat]);
+  return [Math.floor(x / STEP_M), Math.floor(y / STEP_M)];
+};
+const latLng = (i, j) => {
+  const [lon, lat] = proj4(GRID_CRS, 'EPSG:4326', [i * STEP_M, j * STEP_M]);
+  return [lat, lon];
+};
+const cellAt = (lat, lon) => {
+  const [i, j] = gridIndex(lat, lon);
+  return cellMap.get(i + ',' + j);
+};
 
 function addCell(group, i, j, color, fillOpacity) {
-  const bounds = [[(i - 0.5) * LS, (j - 0.5) * LO], [(i + 0.5) * LS, (j + 0.5) * LO]];
-  L.rectangle(bounds, {renderer: canvas, stroke: map.getZoom() < 6, weight: 1,
+  const corners = [
+    latLng(i, j), latLng(i + 1, j),
+    latLng(i + 1, j + 1), latLng(i, j + 1),
+  ];
+  L.polygon(corners, {renderer: canvas, stroke: map.getZoom() < 6, weight: 1,
     color, opacity: 0.6, fillColor: color, fillOpacity, interactive: false}).addTo(group);
 }
 
@@ -202,13 +215,13 @@ async function load() {
     if (modeInfo.cols !== cols) throw new Error('Dimensions de full_modes.npy invalides');
     modesDataOffset = modeInfo.dataOffset;
   }
-  const k = await (await fetch('/api/index')).json();
-  const corse = p => p[0] * LS < 43.1 && p[1] * LO > 8.4;
-  k.k.forEach((p, n) => { if (!corse(p)) cellMap.set(p[0] + ',' + p[1], n); });
+  const index = await (await fetch('/api/index')).json();
+  STEP_M = index.step_m;
+  index.k.forEach((p, n) => cellMap.set(p[0] + ',' + p[1], n));
 }
 
 function snap(lat, lon) {
-  const i0 = Math.round(lat / LS), j0 = Math.round(lon / LO);
+  const [i0, j0] = gridIndex(lat, lon);
   let best = null, bd = Infinity;
   for (let di = -3; di <= 3; di++) for (let dj = -3; dj <= 3; dj++) {
     const r = cellMap.get((i0 + di) + ',' + (j0 + dj));
@@ -305,6 +318,9 @@ async function toggleAverage(checked) {
   map.removeLayer(layer);
   try {
     averageData ||= await (await fetch('./contents/average.json')).json();
+    if (averageData.projection !== 'EPSG:3035') {
+      throw new Error('La couche de durée moyenne doit être régénérée sur la grille LAEA.');
+    }
     if (!$('avg').checked) return;
     avgMap.clear();
     const {cells, low, high} = averageData;
@@ -500,7 +516,8 @@ map.on('mousemove', e => {
   const avgMode = $('avg').checked;
   const modeMode = $('mode').checked;
   if (!$('hov').checked || (!avgMode && !modeMode && !rowData)) return hideTip();
-  const key = Math.round(e.latlng.lat / LS) + ',' + Math.round(e.latlng.lng / LO);
+  const [i, j] = gridIndex(e.latlng.lat, e.latlng.lng);
+  const key = i + ',' + j;
   let v;
   if (modeMode) {
     const c = cellMap.get(key);

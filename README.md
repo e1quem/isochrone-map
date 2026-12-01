@@ -28,15 +28,15 @@ python data/build.py
 ```
 
 ### Use
-Once the replication process is over, you can start generating individual isochrones. ``scripts/main-individual.py`` is a pipeline that produces high granularity (250 meters) and low budget (60 minutes) isochrones, meant for local vizualisation.  
+Once the replication process is over, you can start generating individual isochrones. ``scripts/main-individual.py`` is a pipeline that produces high granularity (200 metres) and low budget (60 minutes) isochrones, meant for local vizualisation. The grid is aligned with INSEE's 200 m LAEA grid (EPSG:3035).
 It is used using:  
 ```bash  
 python scripts/main-individual.py --nom {Name} --coord {xx.xxxxx,yy.yyyyy}
 ```
-Run time is about 3 to 6 minutes, using the default 6 workers. Additional arguments include --pas, which takes granularity values (minimum is 0.25km), --budget {} which is by default set to 60, --workers {} that sets the amount of workers, and --debug to check the process.  
+Run time is about 3 to 6 minutes, using the default 6 workers. Additional arguments include --pas, which takes grid values that divide 0.2 km (default: 0.2 km), --budget {} which is by default set to 60, --workers {} that sets the amount of workers, and --debug to check the process.
 You'll be ablet to find the resulting HTML file in ``maps/output``. 
 
-For a general map of France, we basically pre-calculate map such as the one produced by ``main-individual``, only changing the initial coordinates to cover the entirety of France. This process would be extremely long with a granularity of 250m, we hence set it to 5km. Using :
+For a general map of France, we pre-calculate a grid anchored on the same LAEA origin. A 5 km cell is a 25 by 25 block of 200 m cells. This process would be extremely long at 200 m over the whole country, so the national grid is set to 5 km. Using :
 ```bash
 python scripts/main-general 5
 ```
@@ -45,4 +45,4 @@ You will be able to pre-compute and generate an isochrone covering the entirety 
 python scripts/main-general 5 --serve
 ```
 Which will start a local server at http://127.0.0.1:8000/maps/map.html that you will be able to access locally from your browser in order to discover the map you've just created.
- 
+

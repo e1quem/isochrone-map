@@ -100,7 +100,7 @@ def main():
     parser.add_argument('--nom', required=True, help='nom utilisé dans les fichiers de sortie')
     parser.add_argument('--coord', type=parse_coord, metavar='LAT,LON', required=True, help='coordonnées de l’origine, latitude puis longitude')
     parser.add_argument('--budget', type=int, default=60, help='budget en minutes, maximum 60 (défaut : 60)')
-    parser.add_argument('--pas', type=float, default=0.25, help='pas de la grille en km (défaut : 0.25)')
+    parser.add_argument('--pas', type=float, default=0.2, help='maille LAEA en km, divisant 0.2 km (défaut : 0.2)')
     parser.add_argument('--workers', type=int, default=6, help='requêtes OSRM parallèles, ou blocs si plusieurs (défaut : 6)')
     parser.add_argument('--debug', action='store_true', help='afficher les journaux détaillés')
     args = parser.parse_args()
@@ -109,6 +109,11 @@ def main():
 
     if not 1 <= args.budget <= 60: parser.error('--budget doit être compris entre 1 et 60 minutes')
     if not math.isfinite(args.pas) or args.pas <= 0: parser.error('--pas doit être strictement positif')
+    step_m = round(args.pas * 1000)
+    if step_m < 1 or abs(args.pas * 1000 - step_m) > 1e-6 or 200 % step_m:
+        parser.error('--pas doit être une maille entière divisant 200 m')
+    if not osrm.in_scope(lat, lon):
+        parser.error('--coord doit se trouver dans la métropole hors Corse')
     if args.workers < 1: parser.error('--workers doit être supérieur ou égal à 1')
 
     os.environ['ISOCHRONE_DEBUG'] = '1' if args.debug else '0'

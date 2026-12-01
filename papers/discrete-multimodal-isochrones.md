@@ -2,15 +2,15 @@
 
 ## 1. Introduction
 
-Isochrone maps describe a geography of time rather than straight-line distance. They are useful for planning because roads, stations, schedules and local access do not transform space uniformly: two nearby places may be separated by a river, a motorway or the absence of a station, while two distant places may be connected by a fast rail service. Chapelon (2018) therefore argues that accessibility maps must state where, when and with which transport systems a measurement is made. A map that omits these choices can suggest continuous accessibility across spaces that are not actually served.
+Accessibility is not a property of Euclidean distance alone; it is produced by roads, station access, service frequencies and the ways in which these elements can be combined. A river, a motorway or the absence of a station may separate nearby places, while a fast rail service may connect distant ones. Chapelon (2018) therefore argues that maps must state where, when and with which transport systems accessibility is measured; otherwise, a continuous surface may suggest access where none exists.
 
-This paper presents a discrete method for measuring car–train accessibility in metropolitan France. The purpose is not to replace itinerary planners. It is to produce a reusable travel-time field that answers a different question: which places can be reached within a time budget when car, walking and the SNCF timetable may be combined? The national dataset is computed at a 5 km grid step; a local pipeline uses the same register at 250 m for inspection around one origin.
+We develop a discrete method for measuring car–train accessibility in metropolitan France and argue that a reproducible travel-time field can make modal and spatial choices visible without requiring a new routing algorithm. The national dataset uses a 5 km grid, whereas the local pipeline re-evaluates the same model at 200 m around one origin.
 
-We use *multimodal* to mean the use of more than one transport mode along a journey, rather than the simple presentation of several unimodal maps. This distinction follows Gamper et al. (2011), who represent continuous pedestrian and road edges and discrete, scheduled transit edges in one network. Applied studies use both conventions: Pfertner et al. (2023) explicitly distinguish multimodal and intermodal chains, whereas Bonsu and Bonin (2025) and Garau et al. (2026) largely compare modes while combining their resulting indicators. Our output records the modal set that produces the fastest measured journey.
+We use *multimodal* to mean the combination of transport modes within a journey, not the juxtaposition of unimodal maps; this definition follows Gamper et al. (2011), who represent continuous pedestrian and road edges alongside discrete scheduled transit edges. Pfertner et al. (2023) make a similar distinction, whereas Bonsu and Bonin (2025) and Garau et al. (2026) compare modal outcomes more than they construct intermodal chains.
 
-The project makes a deliberately limited contribution. RAPTOR-based national analysis, regional intermodal grids and country-scale accessibility fields already exist (Kim et al., 2026; Pfertner et al., 2023; Zacher et al., 2026). We do not propose a new general shortest-path algorithm. The contribution is a reproducible pipeline and a particular representation of accessibility: a regular cell grid in which every routable cell receives a minimum car or car–train journey time and a coarse modal label. Nationally, the current build contains 3,425 parent stations, 47,524 candidate grid cells and 22,108 routable origins. With 5 km cells, all routable origin–destination pairs amount to 488,763,664 entries. The purpose of precomputation is to make this exhaustive object tractable and reusable.
+The contribution is necessarily limited because RAPTOR-based national analysis, regional intermodal grids and country-scale accessibility fields already exist (Kim et al., 2026; Pfertner et al., 2023; Zacher et al., 2026). We therefore produce a reusable table in which every routable cell receives a minimum car or car–train duration and a coarse modal label. The current national build contains 3,425 parent stations and 21,626 candidate cells, with OSRM snapping determining which cells enter the routable subset.
 
-Two qualifications frame the claims below. First, we measure travel-time reachability, not access to opportunities. Unlike MAPPER or census-based studies, the present field does not yet count hospitals, jobs or residents reachable from each cell. Second, the car matrix is a static, uncongested OSRM baseline and the train matrix represents one complete timetable week. The results are therefore analytical estimates, not observations of realised journeys.
+Two qualifications frame the interpretation: we measure travel-time reachability rather than access to jobs, services or residents, and we use a static car field with one representative timetable week. These choices yield an analytical estimate of network accessibility rather than an observation of realised journeys.
 
 ## 2. Literature Review
 
@@ -18,37 +18,37 @@ This is a targeted review of the 24 documents in `papers/`, supplemented by offi
 
 ### 2.1 From shortest paths to reachable subgraphs
 
-Dijkstra (1959) defines shortest paths by expanding nodes in increasing cost from a source. A* (Hart et al., 1968) instead orders expansion with a lower-bound estimate towards a chosen destination. Both preserve exactness under their stated conditions, but A* is intrinsically goal-directed and is therefore a natural point-to-point router rather than an exhaustive all-destination enumerator.
+Dijkstra (1959) expands nodes in increasing cost from a source, whereas A* (Hart et al., 1968) uses a lower-bound estimate to direct the search towards a chosen destination. Both methods preserve exactness under their stated conditions, but A* is goal-directed and therefore better suited to point-to-point routing than to an exhaustive field.
 
-Papadias et al. (2003) couple spatial filtering with network distance. Incremental Euclidean Restriction removes candidates using straight-line distance before calculating network distance, while Incremental Network Expansion traverses the network from the query point. Deng et al. (2009) tighten this idea with an incremental lower-bound framework and prove instance-optimal data access. Potamias et al. (2009) and Gubichev et al. (2010) accelerate point-to-point queries through landmarks and path sketches, but accept approximation. We use spatial bounds for pruning while retaining exact OSRM values; approximate distances can change a cell's class near a time threshold.
+Papadias et al. (2003) couple spatial filtering with network distance: Euclidean restriction prunes candidates before network evaluation, while network expansion follows connectivity from the query point. Deng et al. (2009) strengthen this logic with incremental lower bounds, and Potamias et al. (2009) and Gubichev et al. (2010) accelerate queries through landmarks and path sketches. Spatial bounds can thus remove work, although approximate distances may alter a cell's classification near a time threshold.
 
-An isochrone is a reachability relation, not one shortest path. Gamper et al. (2011) define it as the minimal, possibly disconnected subgraph containing every location that can reach the query point within a duration and by an arrival time. Walking and road travel are continuous in space and time; public transport is discrete in both. Their MINE algorithm expands only relevant network portions. MINEX adds vertex expiration to reduce memory (Gamper et al., 2012), subsequent work reuses prior isochrones across durations (Krismer et al., 2014), and MINET/MINETX loads chunks as tile regions to reduce I/O (Krismer et al., 2017). Krismer's (2017) thesis extends this programme with averaged and time-invariant isochrones, elevation and user profiles, dataset construction and the IsoMap interface.
+An isochrone is a reachability relation rather than a single path. Gamper et al. (2011) define it as the minimal, possibly disconnected subgraph containing every location that can reach the query point within a duration and by a given arrival time; walking and roads are continuous in space and time, whereas public transport is discrete in both. Several algorithms implement this definition: MINE expands only relevant network portions, MINEX expires vertices to reduce memory (Gamper et al., 2012), MINET/MINETX loads tile regions to reduce I/O (Krismer et al., 2017), and incremental work reuses results across durations (Krismer et al., 2014). Krismer's (2017) thesis extends this programme with averaged isochrones, elevation, user profiles and the IsoMap interface.
 
-Our strategy is a different engineering trade-off. We materialise all-cell travel times once and reuse them as a lookup table. Online queries become matrix operations, but measurement points are fixed and routing-engine assumptions are inherited. The result is a spatial data product rather than a general online isochrone engine.
+We take a different engineering trade-off: instead of expanding one network for each query, we materialise all-cell travel times once and reuse them as a lookup table. This reduces online computation and supports cross-modal composition, but fixes the sampling points and inherits every assumption of the routing engine. The output is consequently a spatial data product rather than a general online isochrone engine.
 
 ### 2.2 Schedules, time dependence and shortest paths
 
-Huang (2007) shows why static shortest paths fail for transit: route patterns change, waiting and transfers depend on the timetable, and the best journey depends on the requested time. Pattern First Search carries timestamps through active route patterns. Our departure sweep follows the same principle by propagating arrivals through timed trips and transfers rather than assigning each service an average static edge.
+Huang (2007) shows why static shortest paths are insufficient for transit: route patterns change, transfers depend on available services, and the best journey varies with the requested time. Pattern First Search carries timestamps through active patterns; our departure sweep similarly propagates arrivals through timed trips and transfers rather than replacing services with average static edges.
 
-Ding et al. (2008) formalise time-dependent shortest paths over a continuous departure interval, and Kanoulas et al. (2006) partition such an interval into subintervals with the same fastest road path. These works define what a congestion-sensitive extension would require. Our OSRM car times use static speeds and therefore describe a network baseline, not peak-hour travel.
+Ding et al. (2008) formalise time-dependent shortest paths over continuous departure intervals, while Kanoulas et al. (2006) partition such intervals into road paths with constant optima. Both works define what a congestion-sensitive model requires; by contrast, our OSRM times use static speeds and describe an uncongested network baseline rather than peak-hour travel.
 
-RAPTOR scans timetables in rounds, each round adding at most one transfer, and returns earliest arrivals without a time-expanded graph (Delling et al., 2015). Range RAPTOR handles a departure window and Pareto profiles. Kim et al. (2026) apply an optimised version to South Korea's national GTFS, normalise problematic trip patterns, vectorise walking connections and generate continuous isochrones from one-to-all searches. It is the closest national transit comparator. Their polygon construction buffers reachable stops with remaining walking time; we retain a grid and the fastest modal combination per cell.
+RAPTOR scans timetables in rounds, each round adding at most one transfer, and obtains earliest arrivals without constructing a time-expanded graph; Range RAPTOR extends this method to departure windows and Pareto profiles (Delling et al., 2015). Kim et al. (2026) apply an optimised national version to South Korea, normalise problematic GTFS patterns and derive continuous isochrones from one-to-all searches. Their polygons buffer reachable stops, whereas we retain a grid and record the fastest modal combination for each cell.
 
 ### 2.3 Applied accessibility and cartographic choices
 
-Pfertner et al. (2023) provide the closest regional precedent. EMMA calculates one OTP isochrone per 1.5 km hexagon in Munich and joins it to a 100 m population grid. It compares car, bicycle, public transport and bike–ride accessibility and demonstrates why mode-specific and intermodal views should coexist. The relevant lesson is the explicit relation between resolution, mode and planning question, not a universal preference for OTP.
+Pfertner et al. (2023) provide the closest regional precedent: their EMMA workflow calculates one OTP isochrone per 1.5 km hexagon in Munich, joins it to a 100 m population grid and compares car, bicycle, public transport and bike–ride access. The relevant lesson is not that OTP should be used universally, but that resolution, mode and planning question must be chosen together.
 
-Bonsu and Bonin (2025) study Caen on a 200 m INSEE grid with OTP, 15–90 min budgets, facility counts and PCA. Their multimodal synthesis compares mode-specific layers; it does not construct a car–train chain. Garau et al. (2026) combine space syntax with OpenRouteService walking, cycling and wheelchair isochrones for public squares in Sardinia. Their transport dimension is bus-stop density inside catchments rather than routed bus travel. Both studies show the range of questions a time field may serve, including low-emission zones, facility access and inclusion.
+Bonsu and Bonin (2025) study Caen on a 200 m INSEE grid with 15–90 min budgets and PCA, producing a synthesis of modal layers without a car–train chain. Garau et al. (2026) combine space syntax with walking, cycling and wheelchair isochrones, but represent public transport through bus-stop density rather than routed services. These studies show how time fields support questions about low-emission zones, facilities and inclusion, while leaving route composition outside their scope.
 
-Ma et al. (2025) compare monocentric road isochrones over time in Guangzhou and Foshan and derive intensity and equilibrium indicators from their shapes. Their object is road-network performance, but their indicators could later test whether rail produces concentrated or balanced gains. UrbaLyon's 2024 health-access map combines short walking and cycling access, 10–20 min combinations, 20–45 min public transport, and car-dependent or inaccessible areas. It is an application example rather than an algorithm.
+Ma et al. (2025) analyse how monocentric road isochrones vary over time and derive intensity and equilibrium indicators from their geometry; their indicators could later reveal whether rail produces concentrated or balanced gains. UrbaLyon's 2024 health-access map performs a complementary applied exercise by combining short walking and cycling access with longer public-transport and car-dependent categories.
 
-Zacher et al. (2026) substantially narrow any claim of national novelty. MAPPER builds walk, bicycle, car and public-transport graphs from open data, computes network-kernel access to over 100 opportunity categories, and exports about 40 million H3 cells for Germany. It treats public transport as a 07:00–09:00 Monday supply estimate and car travel as free-flow. Our field is narrower, but it materialises an explicit car–rail–car relation and records whether the fastest route uses rail. "First national multimodal accessibility" would therefore be indefensible.
+Zacher et al. (2026) substantially narrow any claim of national novelty: MAPPER builds open-data graphs, computes network-kernel access to more than 100 opportunity categories and exports about 40 million H3 cells for Germany. It treats public transport as a Monday-morning supply estimate and car travel as free-flow. Our field is narrower, but it makes the car–rail–car relation and the fastest mode explicit; a claim to be the first national multimodal accessibility model would therefore be indefensible.
 
 ### 2.4 What the map is allowed to show
 
-Chapelon (2018) asks that maps specify elapsed versus in-vehicle time, exact measurement points, study extent, sample density and interpolation. His Paris example shows how interpolation can assign rail accessibility to places without rail service. We keep measured values at grid centres and do not interpolate from stations. We still shade whole cells, so a colour denotes a sampled point plus a display footprint, not uniform access over the cell.
+Chapelon (2018) requires maps to specify elapsed versus in-vehicle time, measurement locations, study extent, sample density and interpolation. His Paris example shows how interpolation can attribute rail service to places without a station. We measure grid centres and avoid interpolation from stations, although shading whole cells still represents each point as a display footprint rather than uniform access.
 
-Forsch et al. (2021) require a separation property: reachable network locations must lie inside a time zone and unreachable ones outside. Their octilinear polygons preserve holes and disconnected components and are clipped at barriers. This directly criticises station buffers, which can colour both banks of a river. Our grid avoids inventing values from station buffers but gives up the polygon's precise network boundary. Bronner (2021) offers anamorphosis as a complementary way to show time-space deformation; geographical coordinates remain preferable for joining and comparing national data.
+Forsch et al. (2021) formalise a separation property: reachable network locations must fall inside a time zone and unreachable ones outside. Their octilinear polygons preserve holes, disconnected components and barriers, thereby avoiding buffers that colour both banks of a river. Our grid avoids station buffers but loses the polygon's precise network boundary. Bronner (2021) proposes anamorphosis as a complementary representation; geographical coordinates remain more suitable for joining and comparing national data.
 
 ### 2.5 Corpus map
 
@@ -83,50 +83,41 @@ Forsch et al. (2021) require a separation property: reachable network locations 
 
 ### 3.1 A* and goal-directed search
 
-A* is effective when both endpoints are known and a useful lower bound toward the destination exists. A national isochrone instead asks for all destinations, or a dense subset of them, at many origins. Running A* separately for every destination would repeatedly explore overlapping networks. A one-to-all search does not have a single destination toward which a heuristic can point. For the local itinerary reconstruction in our viewer, a directed route is again useful, but the exhaustive field is produced before that point-to-point request.
+A* works well when both endpoints are known and a reliable lower bound can direct the search, but a national isochrone asks for many destinations from many origins. Repeating A* for each origin–destination pair would revisit overlapping parts of the network, so the field requires a different decomposition. The local viewer can reconstruct a directed itinerary after the exhaustive field has been produced.
 
-We consequently use OSRM's preprocessed routing engine for car travel. OSRM builds an MLD hierarchy from OpenStreetMap and its Table service returns many-to-many duration matrices (OSRM, n.d.). The output contains the OSRM shortest-route duration between snapped coordinates; we do not claim to recompute the internal search with our own Dijkstra implementation.
+We therefore use OSRM's preprocessed MLD engine and its Table service for car travel (OSRM, n.d.). The resulting matrices contain shortest-route durations between snapped coordinates, and we do not claim to reproduce OSRM's internal search with our own Dijkstra implementation.
 
 ### 3.2 RAPTOR, Range RAPTOR and OpenTripPlanner
 
-OTP is a mature application for multimodal itinerary planning. Its current architecture uses RAPTOR for transit routing (OpenTripPlanner, n.d.), and RAPTOR was introduced specifically as a round-based, timetable-array algorithm (Delling et al., 2015). Range RAPTOR extends a query to a departure window and supports profile searches suitable for "what journeys are available between 08:00 and 09:00?" The approach is used in operational accessibility workflows; Pfertner et al. (2023) use OTP for a regional grid, and Kim et al. (2026) rely on both RAPTOR and Range RAPTOR at national scale.
+OTP is a mature multimodal itinerary planner whose transit routing relies on RAPTOR, which scans timetable arrays in rounds (Delling et al., 2015; OpenTripPlanner, n.d.). Range RAPTOR extends this search to a departure window and Pareto profiles. Pfertner et al. (2023) use OTP for a regional grid, and Kim et al. (2026) apply both RAPTOR and Range RAPTOR at national scale.
 
-We do not use Range RAPTOR as the core of this pipeline for three connected reasons:
+We do not use Range RAPTOR as the production core because our unit of analysis is different. We need a reusable station-to-station duration minimised over every departure in the week, not a journey attached to one origin and a bounded departure window. Materialising this minimum also allows the rail matrix to be composed directly with car access and egress through a min-plus operation.
 
-1. Our query is not tied to one departure clock. We want a station-to-station duration that is minimised over every relevant departure in a complete week.
-2. A Range RAPTOR profile is usually attached to an origin and a bounded time range. We need a reusable all-station duration matrix that can later be composed with car access and egress matrices.
-3. The final search includes a direct-car alternative and two static road legs. Materialising the minimum train duration makes the cross-modal composition a min-plus operation rather than an online combination of heterogeneous routing timetables.
-
-This is an engineering choice, not a claim that Range RAPTOR cannot represent the problem. A Range RAPTOR implementation could be compared with our departure sweep, and Kim et al.'s results provide a sound benchmark. The distinction is that our matrix answers "what is the minimum scheduled train time between two stations anywhere in the timetable week?", whereas a conventional routing request usually asks "what is the best journey from this station at or near this time?"
+This is an engineering choice, not a claim that Range RAPTOR cannot represent the problem. A Range RAPTOR implementation could reproduce our train matrix, and Kim et al.'s work provides a relevant benchmark. The distinction is that our matrix answers a timetable-wide question: what is the minimum scheduled rail duration between two stations anywhere in the week?
 
 ### 3.3 Existing services
 
-OpenRouteService and GraphHopper can calculate isochrones around one or more points, but they are general routing products rather than national car–train accessibility fields (OpenRouteService, n.d.; GraphHopper, n.d.). Navitia exposes public-transport journey and isochrone services for configured coverage areas (Navitia, n.d.). Smappen presents a commercial interface organised around selecting a travel mode; its public-transport coverage is necessarily bounded by available network data (Smappen, n.d.). Atelier01's Paris map is closely related but explicitly excludes buses and uses no departure-dependent schedules (Atelier01, n.d.). DRIEAT's Isochrones Modus application compares travel times by mode and horizon in Île-de-France (DRIEAT, n.d.). Mapnificent popularised lightweight public-transport isochrone exploration on the web (Wehrmeyer, 2017).
+OpenRouteService and GraphHopper calculate isochrones around selected points, but they are general routing products rather than national car–train accessibility fields (OpenRouteService, n.d.; GraphHopper, n.d.). Navitia exposes transit journeys and isochrones for configured coverage areas, while Smappen organises access around a selected mode (Navitia, n.d.; Smappen, n.d.). Atelier01's Paris map excludes buses and uses schedules that do not depend on departure time (Atelier01, n.d.). DRIEAT compares mode-specific horizons in Île-de-France, and Mapnificent popularised lightweight web-based transit isochrones (DRIEAT, n.d.; Wehrmeyer, 2017).
 
-These services demonstrate demand for legible accessibility maps. They do not supply the same research object: a reproducible, all-France, cell-indexed result that allows direct inspection of the fastest mode and can be regenerated from open inputs.
+These services demonstrate a demand for legible accessibility maps without supplying the same research object. None offers a reproducible, cell-indexed national field that records the fastest car–train combination and can be regenerated from open inputs.
 
 ## 4. Method
 
 ### 4.1 Measurement units: squares rather than hexagons
 
-The map uses a regular latitude–longitude grid whose north–south spacing is converted to kilometres at mean French latitude; east–west spacing is adjusted by the cosine of that reference latitude. Each cell is indexed by integer coordinates \((i,j)\) and represented by its centre. The national grid has 47,524 cells inside the French bounding box, of which 22,108 can be snapped to the road network. This distinction is important: the project does not cover every square kilometre of France with an equally reliable sample.
+The map uses the equal-area LAEA projection in EPSG:3035, from which INSEE constructs its 200 m grid. A 5 km cell is exactly a \(25 \times 25\) block of 200 m cells because both scales share one origin. A department polygon mask restricts the lattice to metropolitan France and excludes Corsica; the national lattice contains 21,626 candidate centres before OSRM snapping.
 
-Hexagons have real advantages. Pfertner et al. (2023) prefer 1.5 km hexagons because they achieve comparable sampling detail with about 30% fewer cells and because the distance from a centre to its boundary is more even than for squares. Bonsu and Bonin (2025) instead use a 200 m square INSEE grid, while Zacher et al. (2026) use H3 cells. There is therefore no universal correct tessellation.
+Hexagons have real advantages: Pfertner et al. (2023) prefer 1.5 km hexagons because they provide comparable sampling with fewer cells and a more even centre-to-edge distance. Bonsu and Bonin (2025) use a 200 m square INSEE grid, while Zacher et al. (2026) use H3 cells, so no tessellation is universally correct.
 
-We retain squares for four reasons:
+We retain squares because the analytical unit is a sampled point, not an administrative polygon. Integer row and column indices map directly to dense arrays and raster display, and the same indexing scheme serves OSRM batches, durations and modes. A hexagonal hierarchy would add conversion and aggregation without improving the underlying road or train calculation.
 
-- the analytical unit is a sampled point inside a network, not an administrative or population polygon;
-- integer row/column indices map directly to dense NumPy matrices and raster display;
-- OSRM batches, direct arrays, modal arrays and map tiles share the same indexing scheme;
-- conversion to a hexagonal hierarchy adds an indexing and reaggregation step that does not improve the underlying road or train calculation.
-
-This choice has costs. A square grid introduces directional sampling bias, and a nominal kilometre spacing is not an exact metric square throughout France. Moreover, filling an entire cell with one colour may imply a uniformity that the centre-point measurement does not establish. Hexagonal or overlapping samples should be tested in a sensitivity analysis before making local claims at the scale of one or two cells.
+This choice has costs: a square lattice introduces directional sampling bias, and filling an entire cell with one colour implies more uniformity than a centre-point measurement establishes. Hexagonal or overlapping samples should therefore be tested before drawing conclusions from one or two local cells.
 
 ### 4.2 Data construction
 
-The road and path geometry is extracted from the Geofabrik OpenStreetMap release for France (Geofabrik, n.d.). `build.py` filters relevant road classes and ferry or shuttle edges with Osmium, then builds an OSRM MLD profile. The transit input is the SNCF GTFS feed (transport.data.gouv.fr, n.d.). Parent stations are the nodes of the train matrix; individual stop platforms are mapped to their parent station. The current implementation treats the complete timetable for seven consecutive service dates, 11–17 January 2027, as a representative week. It is therefore exhaustive within that week, not across the full year. Paris cross-station transfers use an explicit transfer table with a ten-minute buffer; other nearby stations receive a walking penalty and a fixed transfer allowance.
+The road and path geometry is extracted from the Geofabrik OpenStreetMap release for France, and `build.py` filters relevant road classes and ferry or shuttle edges with Osmium before building an OSRM MLD profile (Geofabrik, n.d.). The transit input is the SNCF GTFS feed, whose parent stations form the nodes of the train matrix, while individual stop platforms are mapped to their parent station (transport.data.gouv.fr, n.d.). The current implementation treats the complete timetable for seven consecutive service dates, 11–17 January 2027, as a representative week, so it is exhaustive within that week rather than across the full year. Paris cross-station transfers use an explicit transfer table with a ten-minute buffer; other nearby stations receive a walking penalty and a fixed transfer allowance.
 
-The build creates five main artefacts: a train matrix \(G\), station-to-cell car times \(M\), cell-to-station car times \(V\), a direct cell-to-cell car matrix \(D\), and the merged time and mode matrices. Separating \(M\) and \(V\) is necessary because one-way streets make road access asymmetric. The train and car matrices are directed, and all merged values are stored in whole minutes.
+The build creates a train matrix \(G\), station-to-cell times \(M\), cell-to-station times \(V\), a direct car matrix \(D\), and the merged time and mode matrices. Separating \(M\) and \(V\) is necessary because one-way streets make road access asymmetric. All train and car matrices are directed, and merged values are stored in whole minutes.
 
 ### 4.3 Train matrix
 
@@ -138,19 +129,13 @@ G_{s,t}=\min_{r\in\mathcal{R}_{s}} \left(\operatorname{arrival}_t(r)-\operatorna
 
 where \(\mathcal{R}_{s}\) contains every trip departure from \(s\) in the representative week. For each departure, a schedule-aware earliest-arrival search expands along remaining stops of the current trip and may transfer to a later trip after the required waiting time and transfer buffer. The minimum elapsed time over all departures and service days becomes \(G_{s,t}\).
 
-This is a departure sweep rather than a fixed-departure query. It does not impose an arbitrary 08:00 or 09:00 start and it does not select one "representative" journey per station pair. It does, however, collapse time into a single minimum duration. The matrix consequently cannot reveal whether that duration is available once a day or every ten minutes; that temporal variability requires a profile or an averaged-isochrone procedure such as those discussed by Krismer (2017).
+This is a departure sweep rather than a fixed-departure query, so it imposes no arbitrary 08:00 or 09:00 start and selects no "representative" journey per station pair. It nonetheless collapses time into a single minimum duration, which cannot reveal whether a connection is available once a day or every ten minutes. That variability would require a profile or an averaged-isochrone procedure such as those discussed by Krismer (2017).
 
 ### 4.4 Car matrices
 
-For each routable cell \(c\) and station \(s\), OSRM returns shortest-route durations in a static network:
+For each routable cell \(c\) and station \(s\), OSRM supplies \(V_{c,s}\) from cell to station, \(M_{s,c}\) from station to cell, and \(D_{c,d}\) for direct car travel. Coordinates farther than 5 km from the national road network are rejected, which prevents a remote cell from inheriting a route through an unrelated road. At the 200 m local resolution, the snap threshold falls to 400 m, so snapping remains part of the measurement rather than an invisible preprocessing step.
 
-- \(V_{c,s}\): car time from cell centre \(c\) to station \(s\);
-- \(M_{s,c}\): car time from station \(s\) to cell centre \(c\);
-- \(D_{c,d}\): direct car time from cell \(c\) to cell \(d\).
-
-Coordinates farther than 5 km from the routable network are rejected at the national resolution. This prevents a remote cell from inheriting a misleading route through a distant road. At 250 m local resolution, the corresponding snap threshold is 500 m. These thresholds make snapping part of the measurement, not an invisible preprocessing detail.
-
-In the national field, walking appears only in station transfers; the first and last road legs are car legs. The local pipeline adds general walking access and egress. The car matrices represent free-flow travel under the configured OSRM profile. They do not model congestion, tolls, parking, or changes in road speed by hour. They are therefore closer to network accessibility than to observed car commuting time.
+In the national field, walking appears only in station transfers, and the first and last road legs are car legs, whereas the local pipeline adds general walking access and egress. The car matrices represent free-flow travel under the configured OSRM profile and do not model congestion, tolls, parking or hourly changes in road speed. They therefore describe network accessibility rather than observed car commuting time.
 
 ### 4.5 Combining car and train
 
@@ -163,58 +148,44 @@ T_{c,d}=\min\left(D_{c,d},\ \min_{s,t\in S}
 
 The second term is a min-plus product: a car leg to a boarding station, a scheduled train journey, and a car leg from the alighting station. Missing routes are represented by infinity and eliminated by the minimum. This is a choice among complete journeys, not a fusion of two route geometries. The composition is exact with respect to the precomputed durations, but only under the model's assumptions: static car times, station-level transfer rules and one selected timetable week.
 
-The mode matrix stores a deliberately simple classification:
-
-- `0`: car-only route;
-- `1`: a train route is strictly faster;
-- `2`: car and train differ by less than five minutes.
-
-The label describes the fastest combination retained by the model, not the traveller's entire behavioural choice process. It also does not store a route geometry. For a displayed itinerary, the local application identifies candidate stations and reconstructs the detailed legs with OSRM and the timetable.
+The mode matrix separates car-only routes (`0`), routes where rail is strictly faster (`1`), and cases where car and rail differ by less than five minutes (`2`). The label describes the fastest combination retained by the model, not behavioural choice or a complete itinerary. For a displayed route, the application identifies candidate stations and reconstructs the legs with OSRM and the timetable.
 
 ### 4.6 From national field to local inspection
 
-The local pipeline uses the national 5 km car-access table to prune possible destinations, then computes a finer 250 m field around the selected origin. It combines:
+The local pipeline uses the national 5 km access table to prune destinations before computing a finer 200 m field from direct car travel, driving or walking access to stations, scheduled rail journeys and car egress. A Dijkstra-style wavefront then extends the reachable area on the grid at 3 km/h from the origin, network boundary and station endpoints.
 
-- direct car travel;
-- walking or driving from the origin to a station;
-- scheduled rail travel;
-- driving from an alighting station to a destination;
-- a grid-based walking estimate from the origin, from the network boundary and from station endpoints.
-
-The local mode labels distinguish car, walking, car–train, walking–train, walking–car–train and car–walk combinations. The walking estimate is a Dijkstra-style wavefront over grid neighbours at 3 km/h. It currently ignores rivers, motorways, railway cuttings and other barriers. This "shortcut" is accepted only for the exploratory 250 m layer; the national train-access and car matrices still come from routed networks. The limitation must be explicit in any local interpretation.
+The local labels distinguish six modal combinations, including car–train and walking–train, but walking ignores rivers, motorways, railway cuttings and other barriers. We accept this shortcut only for exploratory maps, while national train access and car travel come from routed matrices; local interpretations must therefore make the approximation explicit.
 
 ### 4.7 Why the representation is useful
 
-The merged matrix supports three operations that are awkward to perform with one polygon per origin:
-
-1. **National comparison.** Every routable cell has the same time unit and a comparable modal label.
-2. **Reuse.** A station pair is calculated once and may appear in many cell-to-cell journeys.
-3. **Articulation of scales.** The local pipeline re-evaluates the same model and data sources at 250 m.
-
-The field is nevertheless not a continuous surface. A cell centre is a location; the cell is its display footprint. This distinction follows Chapelon's critique of interpolation and is essential for interpreting isolated cells or abrupt transitions.
+The merged matrix supports comparisons that are awkward to perform with one polygon per origin. Every routable cell shares a time unit and modal classification, a station pair can be reused across many journeys, and the local pipeline can apply the same model at 200 m. The field is nevertheless not a continuous surface: a cell centre is a location, whereas the cell is only its display footprint. This distinction follows Chapelon's critique of interpolation and matters for isolated cells or abrupt transitions.
 
 ## 5. Discussion and Limits
 
-The main contribution is methodological rather than algorithmic. The literature already supplies exact multimodal isochrone algorithms, scalable timetable routers and national accessibility fields. What this project adds is a transparent articulation of open road, timetable and grid data into one measured object, with reusable national matrices and a consistent local view.
+The main contribution is methodological rather than algorithmic because the literature already supplies exact multimodal isochrone algorithms, scalable timetable routers and national accessibility fields. What this project adds is a transparent articulation of open road, timetable and grid data into one measured object, with reusable national matrices and a consistent local view.
 
-Several limitations constrain interpretation:
+### 5.1 Preliminary validation against RAPTOR
 
-- the car baseline is static and therefore optimistic during congestion;
-- the timetable is one complete week, not a seasonal or disruption-aware service;
-- walking is approximated on a straight grid in the local layer and only inside stations elsewhere;
-- transfer penalties are model parameters, including a ten-minute Paris buffer;
-- the 5 km national resolution is too coarse for neighbourhood conclusions, while the 250 m local map is not a complete national product;
-- the modal label records the fastest retained combination, not actual travel behaviour, reliability or comfort;
-- squares can introduce directional and boundary artefacts;
-- the field measures reachability time, not the number of accessible opportunities.
+The train sweep was compared with an independent Python RAPTOR implementation over the same GTFS feed, seven service dates, transfer network and all departures for three major stations. For every station reachable in both methods, the minimum weekly travel time was identical:
 
-The next analytical steps should therefore be validation rather than additional features. A sample of car journeys should be compared across routing engines; train journeys should be checked against an independent RAPTOR/OTP implementation; the representative week should be varied; 250 m, 500 m and 1 km local fields should be compared; and the national grid should be tested at 5 km and 10 km. Such tests would show whether observed discontinuities are network effects or artefacts of discretisation.
+| Origin | Departures | Current sweep | RAPTOR | Reachable destinations | Different results |
+|---|---:|---:|---:|---:|---:|
+| Dijon | 1,461 | 24.5 s | 69.7 s | 2,851 | 0 |
+| Strasbourg | 3,176 | 60.1 s | 149.5 s | 2,868 | 0 |
+| Lyon Part-Dieu | 2,537 | 45.5 s | 119.0 s | 2,852 | 0 |
+| Total | 7,174 | 130.1 s | 338.3 s | 8,571 | 0 |
+
+Across these 8,571 origin–destination pairs, we observed no difference in minimum travel time, although the timing comparison concerns our implementation and a non-optimised Python reference RAPTOR rather than RAPTOR engines in general. OTP could not be included because the test environment had no Java runtime or OTP installation, and the car benchmark could not start a local OSRM server.
+
+These results remain conditional because the static car baseline is optimistic during congestion, while one timetable week cannot represent seasonal or disrupted service. Walking is approximated on the local grid and modelled through penalties inside stations, including the ten-minute Paris buffer. The national resolution is too coarse for neighbourhood conclusions, whereas the local map is not a complete national product.
+
+The modal label identifies the fastest retained combination rather than behaviour, reliability or comfort. Square cells can introduce directional and boundary artefacts, and the field measures reachability time rather than the number of accessible opportunities. Further research should therefore compare routing engines, vary the service week, test 200 m, 500 m and 1 km local grids, and assess national sensitivity at 5 km and 10 km.
 
 ## 6. Conclusion
 
-This project treats an isochrone as a measured accessibility field rather than an interpolated boundary. Road and train journeys are represented by their own graphs and combined through a car–train–car min-plus operation. Taking the minimum over all scheduled departures removes the need to prescribe one clock time for the national train matrix, while a static OSRM baseline makes the result reproducible. The same pipeline then allows local inspection at 250 m.
+We treat an isochrone as a measured accessibility field rather than an interpolated boundary. Road and rail journeys are represented by separate graphs and combined through a car–train–car min-plus operation. Minimising over all scheduled departures avoids prescribing one clock time for the national train matrix, while the static OSRM baseline makes the field reproducible. The same pipeline then permits local inspection at 200 m.
 
-Its claim to originality should remain modest. National multimodal accessibility already exists in the literature. The defensible contribution is a specific, open and explicit combination of timetable-wide train durations, exhaustive car–train composition, cell-level mode identification and multi-scale reading. Whether that combination reveals patterns unavailable in prior work is an empirical question, not something the present method alone can establish.
+The claim to originality should remain modest because national multimodal accessibility already exists in the literature. What distinguishes this work is the explicit combination of timetable-wide train durations, exhaustive car–train composition, cell-level mode identification and multi-scale reading. Whether this combination reveals patterns unavailable in prior work is an empirical question that the present method alone cannot settle.
 
 ## References
 

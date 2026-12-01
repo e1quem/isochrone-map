@@ -21,7 +21,7 @@ from general import console, osrm
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TEMP_DIR = os.path.join(ROOT, 'data', 'temp')
-BUDGET_MINUTES, GRID_SPACING_KM, GRID_LAT_STEP, GRID_LON_STEP, COARSE_SPACING_KM, CAR_ACCESS = None, None, None, None, None, None
+BUDGET_MINUTES, GRID_SPACING_KM, GRID_STEP_M, COARSE_SPACING_KM, CAR_ACCESS = None, None, None, None, None
 ACCESS_KEYS, STATION_ACCESS_ROWS, STOP_TO_STATION = None, {}, {}
 CAR_URL = os.environ.get('OSRM_CAR_URL', osrm.URL)
 MODE_BITS = {'voiture': 1, 'pied': 2}
@@ -31,7 +31,6 @@ MODE_TIE_MASKS = (2, 6, 7, 3, 5, 1)
 MODE_RANK_BY_MASK = np.full(256, 255, dtype=np.uint8)
 MODE_RANK_BY_CODE = np.full(len(MODE_LABELS), 255, dtype=np.uint8)
 ACCESS_SPACING_KM = 5.0
-ACCESS_LAT_STEP, ACCESS_LON_STEP = osrm.grid_steps(ACCESS_SPACING_KM)
 for _rank, _mask in enumerate(MODE_TIE_MASKS):
     MODE_RANK_BY_MASK[_mask] = _rank
     MODE_RANK_BY_CODE[MODE_CODES[_mask]] = _rank
@@ -110,31 +109,27 @@ def remaining_seconds(source):
     return BUDGET_MINUTES * 60 - source['seconds']
 
 
-def iter_circle_points(source, lat_step, lon_step, speed_kmh):
+def iter_circle_points(source, step_m, speed_kmh):
     remaining = remaining_seconds(source)
 
     if remaining <= 0:
         return
 
-    radius = remaining * speed_kmh / 3600.0
-    dlat = radius / osrm.KM_PER_DEGREE
-    dlon = radius / (osrm.KM_PER_DEGREE * max(0.01, math.cos(math.radians(source['lat']))))
-    i0 = math.ceil((source['lat'] - dlat) / lat_step)
-    i1 = math.floor((source['lat'] + dlat) / lat_step)
-    j0 = math.ceil((source['lon'] - dlon) / lon_step)
-    j1 = math.floor((source['lon'] + dlon) / lon_step)
+    radius = remaining * speed_kmh / 3600.0 * 1000
+    source_x, source_y = osrm.latlon_to_xy(source['lat'], source['lon'])
+    i0 = math.floor((source_x - radius) / step_m)
+    i1 = math.floor((source_x + radius) / step_m)
+    j0 = math.floor((source_y - radius) / step_m)
+    j1 = math.floor((source_y + radius) / step_m)
     ii, jj = np.meshgrid(np.arange(i0, i1 + 1), np.arange(j0, j1 + 1), indexing='ij')
-    p1 = math.radians(source['lat'])
-    p2 = np.radians(ii * lat_step)
-    dp = p2 - p1
-    dl = np.radians(jj * lon_step - source['lon'])
-    a = np.sin(dp / 2) ** 2 + math.cos(p1) * np.cos(p2) * np.sin(dl / 2) ** 2
-    mask = (2 * osrm.EARTH_RADIUS_KM * np.arcsin(np.minimum(1.0, np.sqrt(a))) < radius) \
-        & (ii * lat_step >= osrm.FRANCE[0]) & (ii * lat_step <= osrm.FRANCE[1]) \
-        & (jj * lon_step >= osrm.FRANCE[2]) & (jj * lon_step <= osrm.FRANCE[3])
+    center_x = (ii + 0.5) * step_m
+    center_y = (jj + 0.5) * step_m
+    latitude, longitude = osrm.xy_to_latlon(center_x, center_y)
+    mask = np.hypot(center_x - source_x, center_y - source_y) < radius
+    mask &= osrm.in_scope(latitude, longitude)
 
     for i, j in zip(ii[mask].tolist(), jj[mask].tolist()):
-        yield (i, j), i * lat_step, j * lon_step
+        yield (i, j), *osrm.cell_center(i, j, step_m)
 
 
 def source_key(source):
@@ -162,40 +157,36 @@ def source_blocks(sources):
     return [active[offset:offset + 300] for offset in range(0, len(active), 300)]
 
 
-def build_destinations(sources, lat_step, lon_step, speed_kmh):
+def build_destinations(sources, step_m, speed_kmh):
     destinations = {}
 
     for source in sources:
         for key, point_lat, point_lon in iter_circle_points(
-                source, lat_step, lon_step, speed_kmh):
+                source, step_m, speed_kmh):
             destinations[key] = (key, point_lat, point_lon)
 
     return destinations
 
 
-def fine_destinations(coarse_keys, coarse_lat_step, coarse_lon_step):
+def fine_destinations(coarse_keys, coarse_step_m):
     if not coarse_keys: return []
     rows, cols = zip(*coarse_keys)
-    half_lat, half_lon = coarse_lat_step / 2, coarse_lon_step / 2
-    i0 = math.ceil((min(rows) * coarse_lat_step - half_lat) / GRID_LAT_STEP)
-    i1 = math.floor((max(rows) * coarse_lat_step + half_lat) / GRID_LAT_STEP)
-    j0 = math.ceil((min(cols) * coarse_lon_step - half_lon) / GRID_LON_STEP)
-    j1 = math.floor((max(cols) * coarse_lon_step + half_lon) / GRID_LON_STEP)
+    x0, x1 = min(rows) * coarse_step_m, (max(rows) + 1) * coarse_step_m
+    y0, y1 = min(cols) * coarse_step_m, (max(cols) + 1) * coarse_step_m
+    i0 = math.floor(x0 / GRID_STEP_M)
+    i1 = math.ceil(x1 / GRID_STEP_M) - 1
+    j0 = math.floor(y0 / GRID_STEP_M)
+    j1 = math.ceil(y1 / GRID_STEP_M) - 1
     ii, jj = np.meshgrid(np.arange(i0, i1 + 1), np.arange(j0, j1 + 1), indexing='ij')
-    latitudes, longitudes = ii * GRID_LAT_STEP, jj * GRID_LON_STEP
-
-    mask = (
-        (latitudes >= osrm.FRANCE[0]) & (latitudes <= osrm.FRANCE[1])
-        & (longitudes >= osrm.FRANCE[2]) & (longitudes <= osrm.FRANCE[3]))
-
+    center_x, center_y = (ii + 0.5) * GRID_STEP_M, (jj + 0.5) * GRID_STEP_M
+    latitudes, longitudes = osrm.xy_to_latlon(center_x, center_y)
+    coarse_i = np.floor(center_x / coarse_step_m).astype(np.int64)
+    coarse_j = np.floor(center_y / coarse_step_m).astype(np.int64)
     reached_codes = np.fromiter(
         (int(i) * 1_000_003 + int(j) for i, j in coarse_keys),
         dtype=np.int64, count=len(coarse_keys))
-
-    fine_codes = (
-        np.rint(latitudes / coarse_lat_step).astype(np.int64) * 1_000_003
-        + np.rint(longitudes / coarse_lon_step).astype(np.int64))
-    mask &= np.isin(fine_codes, reached_codes)
+    fine_codes = coarse_i * 1_000_003 + coarse_j
+    mask = osrm.in_scope(latitudes, longitudes) & np.isin(fine_codes, reached_codes)
 
     return [((int(i), int(j)), float(lat), float(lon))
         for i, j, lat, lon in zip(ii[mask], jj[mask], latitudes[mask], longitudes[mask])]
@@ -203,7 +194,7 @@ def fine_destinations(coarse_keys, coarse_lat_step, coarse_lon_step):
 
 def origin_coarse_keys(source, errors):
     coarse = build_destinations(
-        [source], ACCESS_LAT_STEP, ACCESS_LON_STEP, MAX_CAR_KMH)
+        [source], round(ACCESS_SPACING_KM * 1000), MAX_CAR_KMH)
     keys = sorted(coarse)
 
     if not keys:return None
@@ -464,12 +455,7 @@ def estimate_walk(result, sources):
         (-1, 1, diagonal_seconds), (-1, -1, diagonal_seconds),
     )
     budget = BUDGET_MINUTES * 60
-    bounds = (
-        math.ceil(41.3 / GRID_LAT_STEP),
-        math.floor(51.1 / GRID_LAT_STEP),
-        math.ceil(-5.2 / GRID_LON_STEP),
-        math.floor(9.6 / GRID_LON_STEP),
-    )
+    bounds = osrm.index_bounds(GRID_STEP_M)
     best = {}
     heap = []
 
@@ -519,7 +505,7 @@ def estimate_walk(result, sources):
         if mode is None: continue
 
         key = f'{i},{j}'
-        points = (total, i * GRID_LAT_STEP, j * GRID_LON_STEP)
+        points = (total, *osrm.cell_center(i, j, GRID_STEP_M))
         old = result['best'].get(key)
         old_mode = result['modes'].get(key)
         if (old is None
@@ -567,12 +553,11 @@ def process_block(block_number, sources, workers):
                 reached = origin_coarse_keys(source, result['errors'])
             if reached is None:
                 fine_map.update(build_destinations(
-                    [source], GRID_LAT_STEP, GRID_LON_STEP,
-                    MAX_CAR_KMH))
+                    [source], GRID_STEP_M, MAX_CAR_KMH))
             else:
                 coarse.update(reached)
                 for point in fine_destinations(
-                        reached, ACCESS_LAT_STEP, ACCESS_LON_STEP):
+                        reached, round(ACCESS_SPACING_KM * 1000)):
                     fine_map[point[0]] = point
         result['coarse_destinations'] += len(coarse)
         car_fine = [fine_map[key] for key in sorted(fine_map)]
@@ -592,9 +577,8 @@ def process_block(block_number, sources, workers):
     walk_sources = [
         {
             **source,
-            'key': (
-                round(source['lat'] / GRID_LAT_STEP),
-                round(source['lon'] / GRID_LON_STEP)),
+            'key': osrm.cell_index(
+                source['lat'], source['lon'], GRID_STEP_M),
             'path_mask': source_path_mask(source),
         }
         for source in sources if remaining_seconds(source) > 0
@@ -653,23 +637,23 @@ def merge_best(best, modes, local, local_modes):
 
 def raster_payload(best, modes, lat, lon):
     if not best:
-        center_i = round(lat / GRID_LAT_STEP)
-        center_j = round(lon / GRID_LON_STEP)
+        center_i, center_j = osrm.cell_index(lat, lon, GRID_STEP_M)
         times = np.full(1, 65535, dtype='<u2')
         mode_values = np.full(1, 255, dtype=np.uint8)
+        corners = osrm.cell_corners(center_i, center_j, GRID_STEP_M)
 
         return {
             'width': 1, 'height': 1,
-            'lat_min': center_i * GRID_LAT_STEP,
-            'lon_min': center_j * GRID_LON_STEP,
+            'ix_min': center_i, 'iy_min': center_j,
+            'step_m': GRID_STEP_M,
             'times': base64.b64encode(times.tobytes()).decode(),
             'modes': base64.b64encode(mode_values.tobytes()).decode(),
             'edges': [],
             'bounds': [
-                [(center_i - 0.5) * GRID_LAT_STEP,
-                 (center_j - 0.5) * GRID_LON_STEP],
-                [(center_i + 0.5) * GRID_LAT_STEP,
-                 (center_j + 0.5) * GRID_LON_STEP],],}
+                [min(point[0] for point in corners),
+                 min(point[1] for point in corners)],
+                [max(point[0] for point in corners),
+                 max(point[1] for point in corners)],],}
 
     cells = set(best)
     i_min = min(i for i, _j in cells)
@@ -686,25 +670,35 @@ def raster_payload(best, modes, lat, lon):
 
     edges = []
     for i, j in cells:
-        south = (i - 0.5) * GRID_LAT_STEP
-        north = (i + 0.5) * GRID_LAT_STEP
-        west = (j - 0.5) * GRID_LON_STEP
-        east = (j + 0.5) * GRID_LON_STEP
+        southwest, southeast, northeast, northwest = osrm.cell_corners(
+            i, j, GRID_STEP_M)
+        rounded = lambda point: [round(point[0], 6), round(point[1], 6)]
+        if (i, j - 1) not in cells:
+            edges.append([rounded(southwest), rounded(southeast)])
+        if (i, j + 1) not in cells:
+            edges.append([rounded(northwest), rounded(northeast)])
+        if (i + 1, j) not in cells:
+            edges.append([rounded(southeast), rounded(northeast)])
+        if (i - 1, j) not in cells:
+            edges.append([rounded(southwest), rounded(northwest)])
 
-        if (i + 1, j) not in cells: edges.append([[round(north, 6), round(west, 6)], [round(north, 6), round(east, 6)]])
-        if (i - 1, j) not in cells: edges.append([[round(south, 6), round(west, 6)], [round(south, 6), round(east, 6)]])
-        if (i, j + 1) not in cells: edges.append([[round(south, 6), round(east, 6)], [round(north, 6), round(east, 6)]])
-        if (i, j - 1) not in cells: edges.append([[round(south, 6), round(west, 6)], [round(north, 6), round(west, 6)]])
+    outer_corners = []
+    for i, j in (
+            (i_min, j_min), (i_max, j_min),
+            (i_min, j_max), (i_max, j_max)):
+        outer_corners.extend(osrm.cell_corners(i, j, GRID_STEP_M))
     return {
         'width': width, 'height': height,
-        'lat_min': i_min * GRID_LAT_STEP,
-        'lon_min': j_min * GRID_LON_STEP,
+        'ix_min': i_min, 'iy_min': j_min,
+        'step_m': GRID_STEP_M,
         'times': base64.b64encode(times.tobytes()).decode(),
         'modes': base64.b64encode(mode_values.tobytes()).decode(),
         'edges': edges,
         'bounds': [
-            [(i_min - 0.5) * GRID_LAT_STEP, (j_min - 0.5) * GRID_LON_STEP],
-            [(i_max + 0.5) * GRID_LAT_STEP, (j_max + 0.5) * GRID_LON_STEP],],}
+            [min(point[0] for point in outer_corners),
+             min(point[1] for point in outer_corners)],
+            [max(point[0] for point in outer_corners),
+             max(point[1] for point in outer_corners)],],}
 
 
 def write_outputs(best, modes, output_paths, name, lat, lon):
@@ -738,14 +732,13 @@ def write_outputs(best, modes, output_paths, name, lat, lon):
             raster['edges'], separators=(',', ':')).replace('</', '<\\/'),
         '__RASTER_BOUNDS__': json.dumps(
             raster['bounds'], separators=(',', ':')),
-        'GRID_LAT_MIN': repr(raster['lat_min']),
-        'GRID_LON_MIN': repr(raster['lon_min']),
+        'GRID_IX_MIN': str(raster['ix_min']),
+        'GRID_IY_MIN': str(raster['iy_min']),
+        'GRID_STEP_M': str(raster['step_m']),
         'GRID_WIDTH': str(raster['width']),
         'GRID_HEIGHT': str(raster['height']),
         '__MODE_COLORS__': json.dumps(('#8dd3c7', '#ffffb3', '#bebada', '#fb8072', '#80b1d3', '#fdb462')), # colors for the mode, colorbrewer
         '__MODE_LABELS__': json.dumps(MODE_LABELS, ensure_ascii=False),
-        'GRID_LAT_STEP': repr(GRID_LAT_STEP),
-        'GRID_LON_STEP': repr(GRID_LON_STEP),
         'BUDGET_MINUTES': str(BUDGET_MINUTES),
         'GRID_SPACING_KM': f'{GRID_SPACING_KM:g}',
         'ORIGIN_NAME': escape(name),
@@ -887,14 +880,20 @@ def main():
         parser.error('--budget doit être un entier strictement positif')
     if not math.isfinite(args.pas) or args.pas <= 0:
         parser.error('--pas doit être un nombre fini strictement positif')
-    global BUDGET_MINUTES, GRID_SPACING_KM, GRID_LAT_STEP, GRID_LON_STEP
+    global BUDGET_MINUTES, GRID_SPACING_KM, GRID_STEP_M
     global COARSE_SPACING_KM
     global CAR_ACCESS, ACCESS_KEYS, STATION_ACCESS_ROWS, STOP_TO_STATION
     BUDGET_MINUTES = args.budget
     GRID_SPACING_KM = args.pas
-    GRID_LAT_STEP, GRID_LON_STEP = osrm.grid_steps(GRID_SPACING_KM, args.lat)
+    GRID_STEP_M = round(GRID_SPACING_KM * 1000)
+    if GRID_STEP_M < 1 or abs(GRID_SPACING_KM * 1000 - GRID_STEP_M) > 1e-6:
+        parser.error('--pas doit être exprimé en mètres entiers')
+    if osrm.CELL_METERS % GRID_STEP_M:
+        parser.error('--pas doit diviser la maille INSEE de 200 m')
+    if not osrm.in_scope(args.lat, args.lon):
+        parser.error('l’origine doit se trouver dans la métropole hors Corse')
     COARSE_SPACING_KM = min(
-        1.0, max(0.25, GRID_SPACING_KM * 5, BUDGET_MINUTES / 60))
+        1.0, max(0.2, GRID_SPACING_KM * 5, BUDGET_MINUTES / 60))
     STOP_TO_STATION = {
         row['stop_id']: row.get('parent_station') or row['stop_id']
         for row in read_csv(GTFS / 'stops.txt')

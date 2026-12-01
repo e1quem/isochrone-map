@@ -11,14 +11,14 @@ import re
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-from general import trainTransit as transit
-from general import osrm
+from general import osrm, trainTransit as transit
 
 DATASET = Path(os.environ.get('ISOCHRONE_DATASET', osrm.dataset_paths()['dataset']))
-LS, LO = osrm.grid_steps(5)
 LMAX = 800
 GEOCODER_URL = 'https://data.geopf.fr/geocodage'
 DEBUG = os.environ.get('ISOCHRONE_DEBUG') == '1'
+with (DATASET / 'manifest.json').open(encoding='utf-8') as manifest_file:
+    STEP_M = int(json.load(manifest_file)['grid']['step_m'])
 
 
 with np.load(DATASET / 'access.npz') as data:
@@ -36,11 +36,8 @@ with np.load(DATASET / 'index.npz') as data:
 
 OK_ORIGIN = np.isfinite(V).any(axis=1)
 OK_DESTINATION = np.isfinite(M).any(axis=0)
-CORSE_ORIGIN = (
-    (ORIGIN_KEYS[:, 0] * LS < 43.1)
-    & (ORIGIN_KEYS[:, 1] * LO > 8.4))
 INDEX_BODY = json.dumps(
-    {'k': ORIGIN_KEYS.tolist()},
+    {'k': ORIGIN_KEYS.tolist(), 'step_m': STEP_M},
     separators=(',', ':'),
 ).encode()
 
@@ -52,7 +49,7 @@ headsign = {
 
 
 def snap(mask, lat, lon):
-    i0, j0 = round(lat / LS), round(lon / LO)
+    i0, j0 = osrm.cell_index(lat, lon, STEP_M)
     indices = np.flatnonzero(mask)
     nearest = np.argmin(
         (KEYS[indices, 0] - i0) ** 2 + (KEYS[indices, 1] - j0) ** 2)
@@ -187,11 +184,15 @@ class Handler(SimpleHTTPRequestHandler):
                 limit = max(
                     0, min(LMAX, int(float(parse_qs(parsed.query)['max'][0]))))
                 counts = COUNT[:, limit].astype(np.int64)
-                counts[CORSE_ORIGIN] = -1
                 origin = int(np.argmax(counts))
+                lat, lon = osrm.cell_center(
+                    int(ORIGIN_KEYS[origin, 0]),
+                    int(ORIGIN_KEYS[origin, 1]),
+                    STEP_M,
+                )
                 result = {
-                    'lat': float(ORIGIN_KEYS[origin][0] * LS),
-                    'lon': float(ORIGIN_KEYS[origin][1] * LO),
+                    'lat': float(lat),
+                    'lon': float(lon),
                     'count': int(counts[origin]),
                 }
             except Exception as exc:

@@ -1,4 +1,5 @@
 from urllib.parse import quote, urlparse, urlsplit
+from functools import lru_cache
 from pathlib import Path
 import urllib.request
 import numpy as np
@@ -14,12 +15,19 @@ import os
 URL = os.environ.get('OSRM_URL', 'http://localhost:5010').rstrip('/')
 ROOT = Path(__file__).resolve().parent.parent.parent
 RETRY_WAITS = (2, 5, 10)
-FRANCE = (41.3, 51.1, -5.2, 9.6)
-FRANCE_LAT_REF = 48.584972694523586
-KM_PER_DEGREE = 111.195
 EARTH_RADIUS_KM = 6371.0088
 WALK_KMH = 3
 _CONNECTIONS = threading.local()
+CELL_METERS = 200
+_A, _INV_F = 6378137.0, 298.257222101
+_E2 = 1 - (1 - 1 / _INV_F) ** 2
+_E = math.sqrt(_E2)
+_LAT0, _LON0 = math.radians(52), math.radians(10)
+_FALSE_E = 4321000.0
+_FALSE_N = 3210000.0
+_FRANCE_XY = (
+    3052383.7378340513, 4292981.105159764,
+    2022241.529277574, 3220260.0040992056)
 
 
 def _verbose():
@@ -31,13 +39,167 @@ def haversine_km(lat1, lon1, lat2, lon2, radius=EARTH_RADIUS_KM):
     a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return 2 * radius * math.asin(min(1.0, math.sqrt(a)))
 
-def grid_steps(step, lat=FRANCE_LAT_REF):
+
+def _authalic_q(latitude):
+    sine = np.sin(latitude)
+    return (1 - _E2) * (
+        sine / (1 - _E2 * sine * sine)
+        - np.log((1 - _E * sine) / (1 + _E * sine)) / (2 * _E))
+
+
+def _scalar(value):
+    value = np.asarray(value)
+    return float(value) if value.ndim == 0 else value
+
+
+_QP = float(_authalic_q(math.pi / 2))
+_RQ = _A * math.sqrt(_QP / 2)
+_BETA0 = math.asin(float(_authalic_q(_LAT0)) / _QP)
+_D = math.cos(_LAT0) / (
+    math.sqrt(1 - _E2 * math.sin(_LAT0) ** 2)
+    * math.sqrt(_QP / 2) * math.cos(_BETA0))
+
+
+def latlon_to_xy(latitude, longitude):
+    """WGS84 degrees to INSEE LAEA (EPSG:3035) metres."""
+    latitude = np.asarray(latitude, dtype=float)
+    delta_lon = np.radians(longitude) - _LON0
+    beta = np.arcsin(np.clip(_authalic_q(np.radians(latitude)) / _QP, -1, 1))
+    scale = _RQ * np.sqrt(2 / (
+        1 + math.sin(_BETA0) * np.sin(beta)
+        + math.cos(_BETA0) * np.cos(beta) * np.cos(delta_lon)))
     return (
-        step / KM_PER_DEGREE,
-        step / (KM_PER_DEGREE * math.cos(math.radians(lat))))
+        _scalar(_FALSE_E + _D * scale * np.cos(beta) * np.sin(delta_lon)),
+        _scalar(_FALSE_N + scale / _D * (
+            math.cos(_BETA0) * np.sin(beta)
+            - math.sin(_BETA0) * np.cos(beta) * np.cos(delta_lon))))
+
+
+def xy_to_latlon(x, y):
+    """INSEE LAEA (EPSG:3035) metres to WGS84 degrees."""
+    dx = (np.asarray(x, dtype=float) - _FALSE_E) / _D
+    dy = (np.asarray(y, dtype=float) - _FALSE_N) * _D
+    rho = np.hypot(dx, dy)
+    c = 2 * np.arcsin(np.clip(rho / (2 * _RQ), 0, 1))
+    beta = np.arcsin(np.clip(
+        np.cos(c) * math.sin(_BETA0)
+        + dy * np.sin(c) * math.cos(_BETA0) / np.where(rho == 0, 1, rho),
+        -1, 1))
+    longitude = _LON0 + np.arctan2(
+        dx * np.sin(c),
+        rho * math.cos(_BETA0) * np.cos(c)
+        - dy * math.sin(_BETA0) * np.sin(c))
+    latitude = beta
+    target_q = _QP * np.sin(beta)
+    for _ in range(8):
+        sine = np.sin(latitude)
+        derivative = (
+            2 * (1 - _E2) * np.cos(latitude)
+            / (1 - _E2 * sine * sine) ** 2)
+        latitude -= (_authalic_q(latitude) - target_q) / derivative
+    return (
+        _scalar(np.degrees(latitude)),
+        _scalar((np.degrees(longitude) + 180) % 360 - 180))
+
+
+def cell_index(latitude, longitude, step_m):
+    x, y = latlon_to_xy(latitude, longitude)
+    return math.floor(x / step_m), math.floor(y / step_m)
+
+
+def cell_center(i, j, step_m):
+    return xy_to_latlon((i + 0.5) * step_m, (j + 0.5) * step_m)
+
+
+def cell_corners(i, j, step_m):
+    x0, y0 = i * step_m, j * step_m
+    x1, y1 = x0 + step_m, y0 + step_m
+    return [
+        xy_to_latlon(x0, y0), xy_to_latlon(x1, y0),
+        xy_to_latlon(x1, y1), xy_to_latlon(x0, y1)]
+
+
+def index_bounds(step_m):
+    x0, x1, y0, y1 = _FRANCE_XY
+    return (
+        math.floor(x0 / step_m), math.ceil(x1 / step_m),
+        math.floor(y0 / step_m), math.ceil(y1 / step_m))
+
+
+def _in_ring(longitude, latitude, ring):
+    inside = np.zeros(longitude.shape, dtype=bool)
+    previous_x, previous_y = ring[-1]
+    for current_x, current_y in ring:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            inside ^= (
+                ((current_y > latitude) != (previous_y > latitude))
+                & (longitude < (
+                    (previous_x - current_x) * (latitude - current_y)
+                    / (previous_y - current_y) + current_x)))
+        previous_x, previous_y = current_x, current_y
+    return inside
+
+
+@lru_cache(maxsize=1)
+def _metropolitan_polygons():
+    path = ROOT / "maps" / "contents" / "departements.geojson"
+    with path.open(encoding="utf-8") as source:
+        features = json.load(source)["features"]
+    polygons = []
+    for feature in features:
+        code = feature["properties"]["code"]
+        if len(code) != 2 or code in {"2A", "2B"}:
+            continue
+        geometry = feature["geometry"]
+        components = (
+            [geometry["coordinates"]]
+            if geometry["type"] == "Polygon"
+            else geometry["coordinates"])
+        for rings in components:
+            outer = np.asarray(rings[0], dtype=float)
+            polygons.append((
+                outer,
+                [np.asarray(ring, dtype=float) for ring in rings[1:]],
+                (outer[:, 0].min(), outer[:, 1].min(),
+                 outer[:, 0].max(), outer[:, 1].max())))
+    return tuple(polygons)
+
+
+def in_scope(latitude, longitude):
+    latitude = np.asarray(latitude, dtype=float)
+    longitude = np.asarray(longitude, dtype=float)
+    included = np.zeros(np.broadcast(latitude, longitude).shape, dtype=bool)
+    for outer, holes, (west, south, east, north) in _metropolitan_polygons():
+        candidates = (
+            (latitude >= south) & (latitude <= north)
+            & (longitude >= west) & (longitude <= east) & ~included)
+        if not candidates.any():
+            continue
+        inside = _in_ring(longitude[candidates], latitude[candidates], outer)
+        for hole in holes:
+            inside &= ~_in_ring(
+                longitude[candidates], latitude[candidates], hole)
+        included[candidates] |= inside
+    return bool(included) if included.ndim == 0 else included
+
+
+def cells(step_m):
+    i0, i1, j0, j1 = index_bounds(step_m)
+    ii, jj = np.meshgrid(
+        np.arange(i0, i1, dtype=np.int64),
+        np.arange(j0, j1, dtype=np.int64),
+        indexing="ij")
+    latitude, longitude = xy_to_latlon(
+        (ii + 0.5) * step_m, (jj + 0.5) * step_m)
+    mask = in_scope(latitude, longitude)
+    return [
+        ((int(i), int(j)), float(lat), float(lon))
+        for (i, j), lat, lon in zip(
+            np.stack((ii[mask], jj[mask]), axis=1),
+            latitude[mask], longitude[mask])]
 
 def dataset_paths(step=5):
-    dataset = ROOT / 'data' / f'france-{step:g}km'
+    dataset = ROOT / 'data' / f'france-{step:g}km-laea'
     return {
         'dataset': dataset,
         'access': dataset / 'access.npz',

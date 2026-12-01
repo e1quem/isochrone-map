@@ -19,7 +19,7 @@ from general import osrm
 GENERAL = SCRIPTS / 'general'
 GTFS = ROOT / 'data' / 'Export_OpenData_SNCF_GTFS_NewTripId'
 DEFAULT_OSRM_URL = 'http://127.0.0.1:5010'
-DATASET_FORMAT_VERSION = 4
+DATASET_FORMAT_VERSION = 5
 
 
 def validate_inputs(step, paths):
@@ -27,6 +27,9 @@ def validate_inputs(step, paths):
         raise ValueError('Le pas doit être un nombre fini strictement positif')
     if step < 5:
         raise ValueError('Le pas doit être au moins 5 km') # otherwise computation becomes impossible given current method
+    step_m = round(step * 1000)
+    if abs(step * 1000 - step_m) > 1e-6 or step_m % 200:
+        raise ValueError('Le pas doit être un multiple entier de 200 m')
     gtfs_files = [
         'calendar_dates.txt', 'routes.txt', 'stops.txt',
         'stop_times.txt', 'trips.txt',
@@ -171,13 +174,8 @@ def validate_dataset(step, paths):
     if count.shape != (len(routable_keys), 801):
         raise ValueError('Dimensions de la matrice de comptage invalides')
 
-    lat_step, lon_step = osrm.grid_steps(step)
-    corse = (
-        (routable_keys[:, 0] * lat_step < 43.1)
-        & (routable_keys[:, 1] * lon_step > 8.4)
-    )
     row = np.asarray(full[0])
-    expected = int(np.count_nonzero(row[~corse] <= 240))
+    expected = int(np.count_nonzero(row <= 240))
     if int(count[0, 240]) != expected:
         raise ValueError('Le compteur de durée ne correspond pas à full.npy')
 
@@ -202,10 +200,15 @@ def write_manifest(step, paths, summary):
     }
     manifest = {
         'format_version': DATASET_FORMAT_VERSION,
-        'dataset_id': f'france-{step:g}km',
+        'dataset_id': f'france-{step:g}km-laea',
         'status': 'validated',
         'created_at': datetime.datetime.now(datetime.UTC).isoformat(),
-        'grid': {'step_km': step, **summary},
+        'grid': {
+            'projection': 'EPSG:3035',
+            'step_km': step,
+            'step_m': round(step * 1000),
+            **summary,
+        },
         'routing': {
             'duration_unit': 'minutes',
             'inaccessible_value': 65535, # error value
@@ -258,7 +261,7 @@ def pending_stages(paths):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('pas', type=float, help='pas de grille en km, minimum 5')
+    parser.add_argument('pas', type=float, help='maille LAEA en km, minimum 5')
     parser.add_argument('--serve', action='store_true',
                         help='démarrer la carte web après validation')
     parser.add_argument('--osrm-base', type=Path,

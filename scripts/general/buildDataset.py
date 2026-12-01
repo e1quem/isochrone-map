@@ -24,7 +24,6 @@ MODE_EQUIVALENT_MINUTES = 5
 
 
 def load_inputs(step):
-    lat_step, lon_step = osrm.grid_steps(step)
     stations = []
     with STOPS.open(encoding='utf-8-sig', newline='') as source:
         for row in csv.DictReader(source):
@@ -32,19 +31,22 @@ def load_inputs(step):
                 stations.append((
                     row['stop_id'], float(row['stop_lat']), float(row['stop_lon'])))
 
-    lat_min, lat_max, lon_min, lon_max = osrm.FRANCE
-    i0, i1 = math.ceil(lat_min / lat_step), math.floor(lat_max / lat_step)
-    j0, j1 = math.ceil(lon_min / lon_step), math.floor(lon_max / lon_step)
-    cells = [
-        ((i, j), i * lat_step, j * lon_step)
-        for i in range(i0, i1 + 1)
-        for j in range(j0, j1 + 1)]
+    step_m = round(step * 1000)
+    cells = osrm.cells(step_m)
     sources = [
         {'name': f'{i},{j}', 'lat': lat, 'lon': lon}
         for (i, j), lat, lon in cells]
 
     keys = np.asarray([cell[0] for cell in cells], dtype=np.int64)
     return stations, sources, cells, keys
+
+
+def points(keys, step_m):
+    return [
+        {'name': f'{int(i)},{int(j)}', 'lat': lat, 'lon': lon}
+        for i, j in keys
+        for lat, lon in [osrm.cell_center(int(i), int(j), step_m)]
+    ]
 
 
 def road_minutes(sources, destinations, label):
@@ -198,18 +200,12 @@ def command_direct(args):
             json.dumps(state, separators=(',', ':')) + '\n', encoding='utf-8')
 
     completed = set(state['completed_blocks'])
-    lat_step, lon_step = osrm.grid_steps(args.pas)
-    sources = [
-        {
-            'name': f'{int(i)},{int(j)}',
-            'lat': int(i) * lat_step,
-            'lon': int(j) * lon_step,
-        }
-        for i, j in origin_keys
-    ]
+    step_m = round(args.pas * 1000)
+    sources = points(origin_keys, step_m)
     destinations = [
-        ((int(i), int(j)), int(i) * lat_step, int(j) * lon_step)
+        ((int(i), int(j)), lat, lon)
         for i, j in destination_keys
+        for lat, lon in [osrm.cell_center(int(i), int(j), step_m)]
     ]
 
     started = time.perf_counter()
@@ -336,19 +332,13 @@ def minplus_block(to_stations, transit, to_cells, direct, output, modes): # 0 = 
                 modes[origin_index, destination] = 0
 
 
-def count_destinations(matrix, destination_keys, step):
-    lat_step, lon_step = osrm.grid_steps(step)
-    corse = (
-        (destination_keys[:, 0] * lat_step < 43.1)
-        & (destination_keys[:, 1] * lon_step > 8.4)
-    )
-    destination_indices = np.flatnonzero(~corse)
+def count_destinations(matrix):
     count = np.zeros(
         (matrix.shape[0], COUNT_MAX_MINUTES + 1), dtype=np.uint16)
     for start in range(0, matrix.shape[0], CELL_BATCH):
         end = min(start + CELL_BATCH, matrix.shape[0])
         block = np.asarray(
-            matrix[start:end][:, destination_indices], dtype=np.int32)
+            matrix[start:end], dtype=np.int32)
         block = np.minimum(block, COUNT_MAX_MINUTES + 1)
         flat = (
             np.arange(end - start)[:, None] * (COUNT_MAX_MINUTES + 2)
@@ -422,7 +412,7 @@ def command_full(args):
     finally:
         progress.close()
 
-    count = count_destinations(output, destination_keys, args.pas)
+    count = count_destinations(output)
     index_temporary = Path(f'{index_path}.tmp.npz')
     np.savez_compressed(
         index_temporary,
