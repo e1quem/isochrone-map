@@ -14,7 +14,7 @@ We define *multimodal* as the combination of transport modes within a given jour
 Our contribution is a simple and concrete data visualization pipeline of multimodal isochrones. Maps are visually striking and previous similar studies (Kim et al., 2026; Pfertner et al., 2023; Zacher et al., 2026) do not provide public-oriented interfaces. Isochrones are relevant for policy makers willing to analyse transportation networks, for private individuals looking for where to move, where to study or where to go on holidays, or for researchers willing to visualize local accessibility.
 
 
-## Literature Review
+## Literature review
 
 Gamper et al. (2011) define an isochrone as *the minimal, possibly disconnected subgraph containing every location that can reach the query point within a duration and by an arrival time*. We diverge from this definition by relaxing the set arrival time condition. Discontinuity is also described by Chapelon (2018) as a "tunnel effect" that we similarly observe in our results. In a multimodal isochrone, walking is by nature continuous in space and time while driving is continuous in time but bounded in space, and public transport is discrete in both.
 
@@ -95,6 +95,8 @@ Computing these local isochrones takes 3–6 minutes on average.
 
 
 ## Results
+
+{work in progress}
 
 ## Replication
 
