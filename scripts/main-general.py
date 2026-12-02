@@ -1,3 +1,4 @@
+from collections import defaultdict
 from pathlib import Path
 import numpy as np
 import subprocess
@@ -20,6 +21,7 @@ GENERAL = SCRIPTS / 'general'
 GTFS = ROOT / 'data' / 'Export_OpenData_SNCF_GTFS_NewTripId'
 DEFAULT_OSRM_URL = 'http://127.0.0.1:5010'
 DATASET_FORMAT_VERSION = 5
+FIGURES = ROOT / 'data' / 'figures'
 
 
 def validate_inputs(step, paths):
@@ -227,6 +229,128 @@ def write_manifest(step, paths, summary):
     os.replace(temporary, paths['manifest'])
 
 
+def station_coordinates(station_ids, station_info):
+    rows = []
+    for station_id in station_ids:
+        row = station_info.get(station_id)
+        try:
+            rows.append((station_id, float(row['stop_lat']), float(row['stop_lon'])))
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f'Coordonnées absentes pour la gare {station_id}') from None
+    latitudes = np.asarray([row[1] for row in rows])
+    longitudes = np.asarray([row[2] for row in rows])
+    rows = [
+        row for row, keep in zip(rows, osrm.in_scope(latitudes, longitudes))
+        if keep]
+    station_ids = [row[0] for row in rows]
+    coordinates = np.asarray([row[1:] for row in rows])
+    x, y = osrm.latlon_to_xy(coordinates[:, 0], coordinates[:, 1])
+    return station_ids, np.column_stack((x, y))
+
+
+def france_boundary():
+    path = ROOT / 'maps' / 'contents' / 'departements.geojson'
+    with path.open(encoding='utf-8') as source:
+        features = json.load(source)['features']
+    segments = {}
+    for feature in features:
+        code = feature['properties']['code']
+        if len(code) != 2 or code in {'2A', '2B'}:
+            continue
+        geometry = feature['geometry']
+        polygons = (
+            [geometry['coordinates']]
+            if geometry['type'] == 'Polygon'
+            else geometry['coordinates'])
+        for rings in polygons:
+            outer = rings[0]
+            for start, end in zip(outer, outer[1:]):
+                start_key = tuple(round(value, 7) for value in start)
+                end_key = tuple(round(value, 7) for value in end)
+                key = tuple(sorted((start_key, end_key)))
+                if key in segments:
+                    segments[key] = None
+                else:
+                    segments[key] = (start, end)
+    boundary = np.asarray(
+        [segment for segment in segments.values() if segment is not None],
+        dtype=float)
+    x, y = osrm.latlon_to_xy(boundary[:, :, 1], boundary[:, :, 0])
+    return np.stack((x, y), axis=-1)
+
+
+def direct_edge_averages(station_ids, stop_station, days):
+    station_index = {station_id: index for index, station_id in enumerate(station_ids)}
+    averages = defaultdict(lambda: [0.0, 0])
+    for _date, trips, _departures in days:
+        for sequence, route_type in trips.values():
+            if route_type != '2':
+                continue
+            for current, following in zip(sequence, sequence[1:]):
+                start = station_index.get(stop_station.get(current[0]))
+                end = station_index.get(stop_station.get(following[0]))
+                duration = following[1] - current[2]
+                if start is None or end is None or start == end or duration <= 0:
+                    continue
+                key = (start, end) if start < end else (end, start)
+                averages[key][0] += duration
+                averages[key][1] += 1
+    if not averages:
+        raise ValueError('Aucun lien ferroviaire direct trouvé')
+    keys = sorted(averages)
+    edges = np.asarray(keys, dtype=np.int32)
+    durations = np.asarray(
+        [averages[key][0] / averages[key][1] / 60 for key in keys], dtype=float)
+    return edges, durations
+
+
+def draw_graph(path, positions, edges, boundary):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import LineCollection
+
+    figure, axes = plt.subplots(figsize=(12, 10), dpi=250)
+    figure.patch.set_facecolor('white')
+    axes.set_facecolor('white')
+    axes.add_collection(LineCollection(
+        boundary, colors='#333333', linewidths=0.45, alpha=0.75, zorder=0))
+    if len(edges):
+        segments = np.stack((positions[edges[:, 0]], positions[edges[:, 1]]), axis=1)
+        axes.add_collection(LineCollection(
+            segments, colors='#555555', linewidths=0.25, alpha=0.35, zorder=1))
+    axes.scatter(
+        positions[:, 0], positions[:, 1], s=20, c='#888888',
+        alpha=0.65, linewidths=0, zorder=2)
+    axes.set_aspect('equal', adjustable='box')
+    axes.autoscale()
+    axes.axis('off')
+    figure.subplots_adjust(left=0, right=1, bottom=0, top=1)
+    temporary = path.with_name(f'{path.stem}.tmp.png')
+    figure.savefig(
+        temporary, format='png', dpi=250, facecolor='white',
+        bbox_inches='tight', pad_inches=0)
+    plt.close(figure)
+    os.replace(temporary, path)
+
+
+def generate_station_figure(transit_path):
+    path = FIGURES / 'Fig3.png'
+    if path.is_file():
+        return
+
+    from general.trainTransit import load_network
+
+    with np.load(transit_path, allow_pickle=False) as transit:
+        station_ids = [str(value) for value in transit['ids']]
+    _stops, stop_station, station_info, days, _transfers = load_network()
+    station_ids, coordinates = station_coordinates(station_ids, station_info)
+    boundary = france_boundary()
+    edges, _durations = direct_edge_averages(station_ids, stop_station, days)
+    FIGURES.mkdir(parents=True, exist_ok=True)
+    draw_graph(path, coordinates, edges, boundary)
+
+
 def cleanup_work(paths):
     for name in ('direct.npy', 'direct.progress', 'direct.partial.npy', 'osrm.log'):
         (paths['work'] / name).unlink(missing_ok=True)
@@ -325,6 +449,8 @@ def main():
         cleanup_work(paths)
         write_manifest(args.pas, paths, summary)
         print('DATASET', f'/{paths["dataset"].relative_to(ROOT)}')
+        if not (FIGURES / 'Fig3.png').is_file():
+            generate_station_figure(paths['transit'])
         if args.debug:
             print('VALIDATION', summary)
 
