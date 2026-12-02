@@ -49,7 +49,7 @@ We use OpenStreetMap community data and the LAEA projection used by INSEE in its
 
 The 5-kilometer granularity results from the exponential cost of computations, in a trade-off with accuracy. The current grid contains 21,626 cells, of which 21,584 are routable. The precomputed time matrix therefore contains $21{,}584^2=465{,}869{,}056$ cell pairs. We retain square rather than hexagonal cells to ensure INSEE compatibility, and each cell is represented by its center, used as a reference point. Its this reference point that is snapped to the closest available road, and a cell is rejected if it lies outside of France's borders or is farther than 5 kilometers from the extracted road network, explaining empty squares in the Alps. We lower this snap threshold to 400m at the 200-meter resolution.
 
-Using GTFS data, we extract 3,425 parent stations as nodes, of which 3,277 lie within the national borders. We compute a $3{,}425 \times 3{,}425$ train-time matrix $G$, station-to-cell times $M$ ($3{,}425 \times 21{,}584$), cell-to-station times $V$ ($21{,}584 \times 3{,}425$), a direct car matrix $D$ ($21{,}584 \times 21{,}584$), and the merged time and mode matrices. Let $S$ be the set of parent stations. For every ordered pair $s,t\in S$, the train matrix is
+Using GTFS data, we extract 3,425 parent stations as nodes, of which 3,277 lie within the national borders [Figure 3]. We compute a $3{,}425 \times 3{,}425$ train-time matrix $G$, station-to-cell times $M$ ($3{,}425 \times 21{,}584$), cell-to-station times $V$ ($21{,}584 \times 3{,}425$), a direct car matrix $D$ ($21{,}584 \times 21{,}584$), and the merged time and mode matrices. Let $S$ be the set of parent stations. For every ordered pair $s,t\in S$, the train matrix is
 
 $$
 G_{s,t}=\min_{\tau\in\mathcal{D}_{s}}
@@ -58,7 +58,7 @@ $$
 
 where $D_s$ contains every departure timestamp from $s$ during the reference week, and $A_{s,t}(\tau)$ is the earliest arrival timestamp at station $t$ after departing from $s$ at $\tau$. We set $A_{s,t}(\tau)=+\infty$ when no journey exists. For each departure, our search expands along the remaining stops of the current trip and through later transfers. The minimum elapsed time over all departures and service days becomes $G_{s,t}$. This approach imposes no arbitrary start or arrival time: its goal is to find the shortest possible journey across the reference week. This is also its weakness: an optimal but rare time isn't realistic; we could instead use the average of $x$ fastest times. This train sweep was compared against RAPTOR on 8,571 origin–destination pairs, and no differences were observed.
 
-![Figure 3 - Stations and direct rail links within the mapped national perimeter](data/figures/Fig3.png)
+<img src="data/figures/Fig3.png" alt="Figure 3 - Stations and direct rail links within the mapped national perimeter" width="75%">
 
 *Figure 3: Stations and direct rail links within the metropolitan France borders, excluding Corsica.*
 
