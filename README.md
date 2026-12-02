@@ -1,25 +1,26 @@
-# Visualising Discrete Multimodal Isochrones
+# Visualizing Discrete Multimodal Isochrones
 
+<br>
 <p align="center"><img src="data/figures/Fig1A.png" width="50%"><img src="data/figures/Fig1B.png" width="50%"></p>
 
 *Figure 1: Annecy–Angoulême multimodal isochrone. The color gradient indicates space-time proximity; red indicates an optimal route using train and car, green indicates car, and purple indicates that both are equivalent within five minutes.*
 
 ## Introduction
 
-Maps tell us a story about physical crow-fly distances. Yet, day-to-day accessibility remains hidden beneath roads, pedestrian paths and public transport networks. Natural elements — rivers, mountains — and urban ones — mere absence of a station — might hinder a journey between two nearby places, while a railway may connect distant cities in a more timely manner than that suggested by physical distance alone. This asymmetry is the scope of this project: producing multimodal isochrones to shed light on current space-time of metropolitan France using GTFS and OSRM. Our pipeline produces (1) a precomputed, 5-kilometer-granularity train-car national isochrone to instantly visualise shortest multimodal routes to any cell of the country, and (2) on-demand 200-meter-granularity car-train-foot isochrones for a 60-minute budget.
+Maps tell us a story about physical crow-fly distances. Yet, day-to-day accessibility remains hidden beneath roads, pedestrian paths and public transport networks. Natural elements — rivers, mountains — and urban ones — mere absence of a station — might hinder a journey between two nearby places, while a railway may connect distant cities in a more timely manner than that suggested by physical distance alone. This asymmetry is the scope of this project: producing multimodal isochrones to shed light on current space-time of metropolitan France using GTFS and OSRM. Our pipeline produces (1) a precomputed, 5-kilometer-granularity train-car national isochrone to instantly visualize shortest multimodal routes to any cell of the country, and (2) on-demand 200-meter-granularity car-train-foot isochrones for a 60-minute budget.
 
-We define *multimodal* as the combination of transport modes within a given journey: we use train-car-foot, the most widely used modes in France. Bicycles are excluded, as this efficient way of light and solo travel isn't suitable for groups or luggages. Our definition follows that of Gamper et al. (2011) and Pfertner et al. (2023), whereas other isochrone approaches defined as multimodal are actually comparisons of unimodal maps (Bonsu and Bonin (2025) and Garau et al. (2026)). We maintain an analytical perspective, focusing on optimal travel time, but our pipeline and its compatibility with INSEE data paves the way for various research themes that can be tackled from a space-time approach.
+We define *multimodal* as the combination of transport modes within a given journey: we use train-car-foot, the most widely used modes in France. Bicycles are excluded, as this efficient way of light and solo travel isn't suitable for groups or luggage. Our definition follows that of Gamper et al. (2011) and Pfertner et al. (2023), whereas other isochrone approaches defined as multimodal are actually comparisons of unimodal maps (Bonsu and Bonin (2025) and Garau et al. (2026)). We maintain an analytical perspective, focusing on optimal travel time, but our pipeline and its compatibility with INSEE data pave the way for various research themes that can be tackled from a space-time approach.
 
-Our contribution is a simple and concrete data visualisation pipeline of multimodal isochrones. Maps are visually striking and previous similar studies (Kim et al., 2026; Pfertner et al., 2023; Zacher et al., 2026) do not provide public-oriented interfaces. Isochrones are relevant for policy makers willing to analyse transportation networks, for private individuals looking for where to move, where to study or where to go on holidays, or for researchers willing to visualise local accessibility.
+Our contribution is a simple and concrete data visualization pipeline of multimodal isochrones. Maps are visually striking and previous similar studies (Kim et al., 2026; Pfertner et al., 2023; Zacher et al., 2026) do not provide public-oriented interfaces. Isochrones are relevant for policy makers willing to analyse transportation networks, for private individuals looking for where to move, where to study or where to go on holidays, or for researchers willing to visualize local accessibility.
 
 
 ## Literature Review
 
-Gamper et al. (2011) define an isochrone as *the minimal, possibly disconnected subgraph containing every location that can reach the query point within a duration and by an arrival time*. We diverge from this definition by relaxing the set arrival time condition. Discontinuity is also described by Chapelon (2018) as a "tunnel effect" that we similarly observe in our results. In a multimodal isochrone, walking is per nature continuous in space and time while driving is continuous in time but bounded in space, and public transport is discrete in both.
+Gamper et al. (2011) define an isochrone as *the minimal, possibly disconnected subgraph containing every location that can reach the query point within a duration and by an arrival time*. We diverge from this definition by relaxing the set arrival time condition. Discontinuity is also described by Chapelon (2018) as a "tunnel effect" that we similarly observe in our results. In a multimodal isochrone, walking is by nature continuous in space and time while driving is continuous in time but bounded in space, and public transport is discrete in both.
 
 Dijkstra's (1959) algorithm introduced shortest path finding, followed by A* (Hart et al., 1968) in a destination-oriented logic. Papadias et al. (2003) extended this work, filtering candidates using straight-line distance before calculating network paths. Deng et al. (2009) work in a similar direction using incremental lower-bounds, and Potamias et al. (2009) and Gubichev et al. (2010) accelerate queries using approximation techniques. Algorithms for multimodal isochrones exist: MINE (Gamper et al., 2011), MINEX (Gamper et al., 2012) and MINET/MINETX (Krismer et al., 2017) progressively improved how network paths were computed. For GTFS data, RAPTOR (Delling et al., 2012) obtains earliest arrival time given a departure timestamp, and Range RAPTOR extends this method to departure windows. For example, Kim et al. (2026) derive continuous isochrones of reachable stops in South Korea using an optimized RAPTOR. We do not use those algorithms as they rely on a set departure or arrival time and/or are query-oriented: we instead minimise travel times over a representative week of train schedules.
 
-Zacher et al. (2026) provide the closest example to our approach: they build a national-scale isochrone for Germany. Pfertner et al. (2023) also calculate isochrones per 1.5-kilometer hexagon in Munich, linked to a 100-meter population grid, and compare car, bicycle and public transport access. Bonsu and Bonin (2025) study Caen with a 200-meter INSEE grid and 15–90-minute budgets, but do not use a car-train approach: we use their 200-meter grid idea for its compatibility with national statistical data. UrbaLyon's 2024 health-access map combines walking, cycling and public transport in a local multimodal isochrone. For the Île-de-France region, the French government produced *Isochrones Modus*, a local public-transport isochrone with a maximum budget of 120 minutes. Traffic-sensitive models (Ding et al., 2008; Kanoulas et al., 2006, Ma et al., 2025) exist: for the moment, we do not use such congestion-aware approaches. Our main contribution is a data visualisation one, as current literature supplies sufficient algorithmic material.
+Zacher et al. (2026) provide the closest example to our approach: they build a national-scale isochrone for Germany. Pfertner et al. (2023) also calculate isochrones per 1.5-kilometer hexagon in Munich, linked to a 100-meter population grid, and compare car, bicycle and public transport access. Bonsu and Bonin (2025) study Caen with a 200-meter INSEE grid and 15–90-minute budgets, but do not use a car-train approach: we use their 200-meter grid idea for its compatibility with national statistical data. UrbaLyon's 2024 health-access map combines walking, cycling and public transport in a local multimodal isochrone. For the Île-de-France region, the French government produced *Isochrones Modus*, a local public-transport isochrone with a maximum budget of 120 minutes. Traffic-sensitive models (Ding et al., 2008; Kanoulas et al., 2006, Ma et al., 2025) exist: for the moment, we do not use such congestion-aware approaches. Our main contribution is a data visualization one, as current literature supplies sufficient algorithmic material.
 
 
 ### Existing methods
@@ -39,7 +40,7 @@ Previous isochrones, such as the rail one presented by Chapelon and Leclerc (200
 
 ## Method
 
-In this section, we describe how we achieve our two goals: (1) building a precomputed, 5-kilometer-granularity train-car isochrone map, where users can instantly visualise shortest-path isochrones for any cell in the territory, and (2) building on-demand, 200-meter-granularity train-car-foot isochrones for local visualisation with a maximum budget of 60 minutes.
+In this section, we describe how we achieve our two goals: (1) building a precomputed, 5-kilometer-granularity train-car isochrone map, where users can instantly visualize shortest-path isochrones for any cell in the territory, and (2) building on-demand, 200-meter-granularity train-car-foot isochrones for local visualization with a maximum budget of 60 minutes.
 
 ### Data
 
@@ -47,7 +48,7 @@ We use OpenStreetMap community data and the LAEA projection used by INSEE in its
 
 ### National scale
 
-The 5-kilometer granularity results from the exponential cost of computations, in a trade-off with accuracy. The current grid contains 21,626 cells, of which 21,584 are routable. The precomputed time matrix therefore contains $21{,}584^2=465{,}869{,}056$ cell pairs. We retain square rather than hexagonal cells to ensure INSEE compatibility, and each cell is represented by its center, used as a reference point. Its this reference point that is snapped to the closest available road, and a cell is rejected if it lies outside of France's borders or is farther than 5 kilometers from the extracted road network, explaining empty squares in the Alps. We lower this snap threshold to 400m at the 200-meter resolution.
+The 5-kilometer granularity results from the exponential cost of computations, in a trade-off with accuracy. The current grid contains 21,626 cells, of which 21,584 are routable. The precomputed time matrix therefore contains $21{,}584^2=465{,}869{,}056$ cell pairs. We retain square rather than hexagonal cells to ensure INSEE compatibility, and each cell is represented by its center, used as a reference point. It is this reference point that is snapped to the closest available road, and a cell is rejected if it lies outside of France's borders or is farther than 5 kilometers from the extracted road network, explaining empty squares in the Alps. We lower this snap threshold to 400m at the 200-meter resolution.
 
 Using GTFS data, we extract 3,425 parent stations as nodes, of which 3,277 lie within the national borders [Figure 3]. We compute a $3{,}425 \times 3{,}425$ train-time matrix $G$, station-to-cell times $M$ ($3{,}425 \times 21{,}584$), cell-to-station times $V$ ($21{,}584 \times 3{,}425$), a direct car matrix $D$ ($21{,}584 \times 21{,}584$), and the merged time and mode matrices. Let $S$ be the set of parent stations. For every ordered pair $s,t\in S$, the train matrix is
 
@@ -64,7 +65,7 @@ where $D_s$ contains every departure timestamp from $s$ during the reference wee
 
 *Figure 3: Stations and direct rail links within the metropolitan France borders, excluding Corsica.*
 
-For the car matrix, for each routable cell $c$ and station $s$, OSRM table queries provides us with $V_{c,s}$ from cell to station, $M_{s,c}$ from station to cell, and $D_{c,d}$ for direct car travel. At the national scale, walking is ignored as it is never faster than driving across a 5-kilometer cell.
+For the car matrix, for each routable cell $c$ and station $s$, OSRM table queries provide us with $V_{c,s}$ from cell to station, $M_{s,c}$ from station to cell, and $D_{c,d}$ for direct car travel. At the national scale, walking is ignored as it is never faster than driving across a 5-kilometer cell.
 
 When combining our car and train matrices, the fastest national journey from cell $c$ to cell $d$ is computed as
 
@@ -122,7 +123,7 @@ python scripts/main-general.py 5
 ```
 to generate the precomputed national multimodal isochrone. This computation takes 12 hours on an Apple M2 MacBook Air with 16 GB of RAM, with 8 hours and 50 minutes spent on local OSRM calculations. These calculations are suitable for overnight sessions and require no active monitoring.
 
-**(6)** All set ! It is now possible to visualise national isochrones and generate local ones.
+**(6)** All set! It is now possible to visualize national isochrones and generate local ones.
 
 ### Usage
 
@@ -130,7 +131,7 @@ For **national isochrones**, start a local server using:
 ```bash
 python scripts/main-general.py 5 --serve
 ```
-This will reuse the `data/france-5km-laea` folder that took 12 hours to generate and will open a local server. Opening http://127.0.0.1:8000/maps/map.html in a we browser now gives access to the national isochrone locally. We use the [Géocodage API](https://data.geopf.fr/geocodage/openapi) for reverse address search. Use `Control+C` in the terminal to close all processes related to the server.
+This will reuse the `data/france-5km-laea` folder that took 12 hours to generate and will open a local server. Opening http://127.0.0.1:8000/maps/map.html in a web browser now gives access to the national isochrone locally. We use the [Géocodage API](https://data.geopf.fr/geocodage/openapi) for reverse address search. Use `Ctrl+C` in the terminal to close all processes related to the server.
 
 For **local isochrones**, use this command:
  ```bash  
@@ -140,7 +141,7 @@ For example, the map `maps/output/MAP_Dijon_1h_0.2km.html` was generated using `
 
 ## Conclusion
 
-Our approach reconstructs space-time visualisation for metropolitan France using a national precomputed multimodal isochrone and high-granularity local isochrones. Our pipeline aims at being as realistic as possible from an optimal perspective, but concrete improvements remain, including (1) implementation of a congestion-aware road system, to improve the relative added value of the railway network, (2) OSRM foot routing, and (3) averaging optimal train times across the $x$ best results.
+Our approach reconstructs space-time visualization for metropolitan France using a national precomputed multimodal isochrone and high-granularity local isochrones. Our pipeline aims at being as realistic as possible from an optimal perspective, but concrete improvements remain, including (1) implementation of a congestion-aware road system, to improve the relative added value of the railway network, (2) OSRM foot routing, and (3) averaging optimal train times across the $x$ best results.
 
 
 ## References
