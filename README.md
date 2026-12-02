@@ -58,7 +58,9 @@ $$
 
 where $D_s$ contains every departure timestamp from $s$ during the reference week, and $A_{s,t}(\tau)$ is the earliest arrival timestamp at station $t$ after departing from $s$ at $\tau$. We set $A_{s,t}(\tau)=+\infty$ when no journey exists. For each departure, our search expands along the remaining stops of the current trip and through later transfers. The minimum elapsed time over all departures and service days becomes $G_{s,t}$. This approach imposes no arbitrary start or arrival time: its goal is to find the shortest possible journey across the reference week. This is also its weakness: an optimal but rare time isn't realistic; we could instead use the average of $x$ fastest times. This train sweep was compared against RAPTOR on 8,571 origin–destination pairs, and no differences were observed.
 
-<img src="data/figures/Fig3.png" alt="Figure 3 - Stations and direct rail links within the mapped national perimeter" width="75%">
+<p align="center">
+  <img src="data/figures/Fig3.png" alt="Figure 3 - Stations and direct rail links within the mapped national perimeter" width="50%">
+</p>
 
 *Figure 3: Stations and direct rail links within the metropolitan France borders, excluding Corsica.*
 

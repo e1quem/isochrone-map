@@ -9,7 +9,7 @@
   <style>
     html,body{height:100%;margin:0;font-family:Arial,sans-serif}
     body{display:flex;flex-direction:column;background:#fff}
-    #map { flex: 1; }
+    #map { flex: 1; background: #fff; }
     .controls-row { margin-left: 10px; font-size: 14px; }
     .controls-bottom-4 { margin-bottom: 4px; }
     .controls-bottom-6 { margin-bottom: 6px; }
@@ -33,6 +33,7 @@
     <label for="dept">Départements :</label> <input class="controls-check" id="dept" type="checkbox">
     <label class="controls-gap" for="reg">Régions :</label> <input class="controls-check" id="reg" type="checkbox">
     <label class="controls-gap" for="reg2015">Régions (pre-2015) :</label> <input class="controls-check" id="reg2015" type="checkbox">
+    <label class="controls-gap" for="blank">Blank :</label> <input class="controls-check" id="blank" type="checkbox">
   </div>
 
   <div class="controls-row controls-bottom-10">
@@ -109,7 +110,7 @@
     const $ = id => document.getElementById(id);
     const listen = (id, event, handler) => $(id).addEventListener(event, handler);
     const map = L.map('map', {preferCanvas: true}).setView([ORIGIN_LAT, ORIGIN_LON], 6);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap'
     }).addTo(map);
@@ -286,6 +287,7 @@
     }
 
     listen('mode', 'change', e => showMode(e.target.checked));
+    listen('blank', 'change', e => e.target.checked ? map.removeLayer(osmLayer) : osmLayer.addTo(map));
     Object.keys(ADMIN_LAYERS).forEach(id =>
       listen(id, 'change', e => toggleAdmin(id, e.target.checked)));
     document.querySelectorAll('input[name="palette"]').forEach(input => {

@@ -9,7 +9,7 @@
 <style>
   html, body { height: 100%; margin: 0; font-family: Arial, sans-serif; }
   body { display: flex; flex-direction: column; }
-  #map { flex: 1; cursor: crosshair; }
+  #map { flex: 1; cursor: crosshair; background: #fff; }
   .leaflet-tile { outline: 1px solid transparent; }
   .leaflet-container img.leaflet-tile { mix-blend-mode: normal; }
   #tip { position: fixed; display: none; pointer-events: none; z-index: 2000; background: #fff; border: 1px solid #000; padding: 2px 5px; font-size: 12px; }
@@ -56,6 +56,7 @@
   <label class="controls-indent" for="dept">Départements :</label> <input class="controls-check" id="dept" type="checkbox">
   <label class="controls-gap" for="reg">Régions :</label> <input class="controls-check" id="reg" type="checkbox">
   <label class="controls-gap" for="reg2015">Régions (pre-2015) :</label> <input class="controls-check" id="reg2015" type="checkbox">
+  <label class="controls-gap" for="blank">Blank :</label> <input class="controls-check" id="blank" type="checkbox">
 </div>
 
 <div class="controls-wide">
@@ -120,7 +121,7 @@ let rowData = null, rowModes = null, cols = 0, dataOffset = 0, modesDataOffset =
 let cellMap = new Map(), origin = null, destPt = null;
 let drawToken = 0, routeToken = 0;
 
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap'}).addTo(map);
+const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap'}).addTo(map);
 map.createPane('adminPane');
 map.getPane('adminPane').style.zIndex = 410;
 
@@ -465,6 +466,7 @@ Object.keys(ADMIN_LAYERS).forEach(id => {
 });
 listen('avg', 'change', e => toggleAverage(e.target.checked));
 listen('mode', 'change', e => toggleMode(e.target.checked));
+listen('blank', 'change', e => e.target.checked ? map.removeLayer(osmLayer) : osmLayer.addTo(map));
 
 document.querySelectorAll('input[name="palette"]').forEach(input => {
   input.addEventListener('change', () => {
