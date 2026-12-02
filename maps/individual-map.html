@@ -80,6 +80,32 @@
     const edges = __RASTER_EDGES__;
     const rasterBounds = __RASTER_BOUNDS__;
     const GRID_CRS = '+proj=laea +lat_0=52 +lon_0=10 +x_0=4321000 +y_0=3210000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs +type=crs';
+    // Grid corners never move in geographic space, so project them only once.
+    const activeCells = [];
+    for (let index = 0; index < times.length; index++) {
+      if (times[index] !== 65535 || modes[index] !== 255) activeCells.push(index);
+    }
+    const cellCorners = new Float64Array(activeCells.length * 8);
+    const projectGrid = (x, y) => {
+      const [lon, lat] = proj4(GRID_CRS, 'EPSG:4326', [x, y]);
+      return [lat, lon];
+    };
+    activeCells.forEach((index, n) => {
+      const row = Math.floor(index / GRID_WIDTH);
+      const col = index % GRID_WIDTH;
+      const i = GRID_IX_MIN + GRID_HEIGHT - 1 - row;
+      const j = GRID_IY_MIN + col;
+      const x0 = i * GRID_STEP_M, y0 = j * GRID_STEP_M;
+      const x1 = x0 + GRID_STEP_M, y1 = y0 + GRID_STEP_M;
+      const corners = [
+        projectGrid(x0, y0), projectGrid(x1, y0),
+        projectGrid(x1, y1), projectGrid(x0, y1),
+      ];
+      corners.forEach(([lat, lon], corner) => {
+        cellCorners[n * 8 + corner * 2] = lat;
+        cellCorners[n * 8 + corner * 2 + 1] = lon;
+      });
+    });
     const $ = id => document.getElementById(id);
     const listen = (id, event, handler) => $(id).addEventListener(event, handler);
     const map = L.map('map', {preferCanvas: true}).setView([ORIGIN_LAT, ORIGIN_LON], 6);
@@ -125,6 +151,7 @@
         this.redraw();
       },
       onRemove() {
+        if (this._redrawPending) cancelAnimationFrame(this._redrawPending);
         this._canvas.remove();
         this._map = null;
       },
@@ -154,6 +181,13 @@
         L.DomUtil.setTransform(this._canvas, offset, scale);
       },
       redraw() {
+        if (this._redrawPending) return;
+        this._redrawPending = requestAnimationFrame(() => {
+          this._redrawPending = 0;
+          this.draw();
+        });
+      },
+      draw() {
         if (!this._map || !this._painter) return;
         const size = this._map.getSize();
         const ratio = window.devicePixelRatio || 1;
@@ -167,33 +201,26 @@
         context.clearRect(0, 0, size.x, size.y);
         context.globalAlpha = .72;
 
-        const point = (x, y) => {
-          const [lon, lat] = proj4(GRID_CRS, 'EPSG:4326', [x, y]);
-          return this._map.latLngToContainerPoint([lat, lon]);
-        };
-
         let lastColor = '';
-        for (let row = 0; row < GRID_HEIGHT; row++) {
-          for (let col = 0; col < GRID_WIDTH; col++) {
-            const color = this._painter(row * GRID_WIDTH + col);
-            if (!color) continue;
-            const i = GRID_IX_MIN + GRID_HEIGHT - 1 - row;
-            const j = GRID_IY_MIN + col;
-            const x0 = i * GRID_STEP_M, y0 = j * GRID_STEP_M;
-            const x1 = x0 + GRID_STEP_M, y1 = y0 + GRID_STEP_M;
-            const corners = [
-              point(x0, y0), point(x1, y0), point(x1, y1), point(x0, y1),
-            ];
-            if (corners.every(p => p.x < 0 || p.x > size.x || p.y < 0 || p.y > size.y)) continue;
-            if (color !== lastColor) context.fillStyle = lastColor = color;
-            context.beginPath();
-            context.moveTo(corners[0].x, corners[0].y);
-            for (let n = 1; n < corners.length; n++) {
-              context.lineTo(corners[n].x, corners[n].y);
-            }
-            context.closePath();
-            context.fill();
+        for (let n = 0; n < activeCells.length; n++) {
+          const color = this._painter(activeCells[n]);
+          if (!color) continue;
+          const offset = n * 8;
+          const corners = [
+            this._map.latLngToContainerPoint([cellCorners[offset], cellCorners[offset + 1]]),
+            this._map.latLngToContainerPoint([cellCorners[offset + 2], cellCorners[offset + 3]]),
+            this._map.latLngToContainerPoint([cellCorners[offset + 4], cellCorners[offset + 5]]),
+            this._map.latLngToContainerPoint([cellCorners[offset + 6], cellCorners[offset + 7]]),
+          ];
+          if (corners.every(p => p.x < 0 || p.x > size.x || p.y < 0 || p.y > size.y)) continue;
+          if (color !== lastColor) context.fillStyle = lastColor = color;
+          context.beginPath();
+          context.moveTo(corners[0].x, corners[0].y);
+          for (let corner = 1; corner < corners.length; corner++) {
+            context.lineTo(corners[corner].x, corners[corner].y);
           }
+          context.closePath();
+          context.fill();
         }
 
         context.globalAlpha = .5;

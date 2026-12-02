@@ -267,13 +267,16 @@ function colorFor(v) {
 function paint() {
   if (!rowData) return;
   if ($('avg').checked) return;
+  const raw = $('maxd').value.trim();
+  const limit = raw === '' ? Infinity : +raw;
   if ($('mode').checked) {
     if (rowModes) {
       layer.clearLayers();
       map.removeLayer(layer);
       paintCells(modeLayer, cellMap, ([key, c]) => {
         const mode = rowModes[c];
-        if (mode < 0 || mode > 2) return null;
+        const total = rowData[c];
+        if (total === 65535 || total > limit || mode < 0 || mode > 2) return null;
         const [i, j] = key.split(',').map(Number);
         const color = ['#66c2a5', '#fc8d62', '#8da0cb'][mode];
         return {i, j, color, opacity: 0.65};
@@ -283,8 +286,6 @@ function paint() {
     }
     $('mode').checked = false;
   }
-  const raw = $('maxd').value.trim();
-  const limit = raw === '' ? Infinity : +raw;
   const saturation = $('saturation').checked;
   paintCells(layer, cellMap, ([key, c]) => {
     const v = rowData[c];
@@ -522,6 +523,9 @@ map.on('mousemove', e => {
   if (modeMode) {
     const c = cellMap.get(key);
     if (!rowModes || c === undefined) return hideTip();
+    const raw = $('maxd').value.trim();
+    const limit = raw === '' ? Infinity : +raw;
+    if (rowData[c] === 65535 || rowData[c] > limit) return hideTip();
     v = rowModes[c];
     tip.textContent = v === 0 ? 'Voiture' : v === 1 ? 'Voiture & train' :
       v === 2 ? 'Équivalent' : 'inconnu';

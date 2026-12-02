@@ -1,6 +1,6 @@
 data/osm
 data/osrm/car
-data/france-5km/
+data/france-5km-laea/
 .DS_Store
 __pycache__/
 *.pyc

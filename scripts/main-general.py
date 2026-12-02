@@ -260,14 +260,15 @@ def pending_stages(paths):
 
 
 def main():
+    parser = argparse.ArgumentParser(description='Builds and starts national isochrones')
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('pas', type=float, help='maille LAEA en km, minimum 5')
+    parser.add_argument('pas', type=float, help='Granularity, minimum and default is 5')
     parser.add_argument('--serve', action='store_true',
-                        help='démarrer la carte web après validation')
+                        help='starts the map server once the map files are ready')
     parser.add_argument('--osrm-base', type=Path,
-                        help='base OSRM sans extension .osrm')
+                        help='OSRM')
     parser.add_argument('--debug', action='store_true',
-                        help='afficher les logs détaillés de chaque étape')
+                        help='Prints detailed logs for debugging purposes')
     args = parser.parse_args()
     paths = osrm.dataset_paths(args.pas)
     validate_inputs(args.pas, paths)
