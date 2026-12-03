@@ -48,7 +48,7 @@ We use OpenStreetMap community data and the LAEA projection used by INSEE in its
 
 ### National scale
 
-The 5-kilometer granularity results from the exponential cost of computations, in a trade-off with accuracy. The current grid contains 21,626 cells, of which 21,584 are routable. The precomputed time matrix therefore contains $21{,}584^2=465{,}869{,}056$ cell pairs. We retain square rather than hexagonal cells to ensure INSEE compatibility, and each cell is represented by its center, used as a reference point. It is this reference point that is snapped to the closest available road, and a cell is rejected if it lies outside of France's borders or is farther than 5 kilometers from the extracted road network, explaining empty squares in the Alps. We lower this snap threshold to 400m at the 200-meter resolution.
+The 5-kilometer granularity results from the exponential cost of computations, in a trade-off with accuracy. The current grid contains 21,626 cells, of which 21,584 are routable. The precomputed time matrix therefore contains $21{,}584^2=465{,}869{,}056$ cell pairs. While hexagonal cells allows for a more accurate map, we retain square-shaped cells to ensure INSEE compatibility. Each square is represented by its center, its reference point. It is the latter that is snapped to the closest available road, and a cell is rejected if this dot lies outside of France's borders, or is farther than 5 kilometers from the extracted road network, explaining empty squares in the Alps. We lower this snap threshold to 400m at the 200-meter resolution.
 
 Using GTFS data, we extract 3,425 parent stations as nodes, of which 3,277 lie within the national borders [Figure 3]. We compute a $3{,}425 \times 3{,}425$ train-time matrix $G$, station-to-cell times $M$ ($3{,}425 \times 21{,}584$), cell-to-station times $V$ ($21{,}584 \times 3{,}425$), a direct car matrix $D$ ($21{,}584 \times 21{,}584$), and the merged time and mode matrices. Let $S$ be the set of parent stations. For every ordered pair $s,t\in S$, the train matrix is
 
@@ -74,17 +74,15 @@ T_{c,d}=\min\left(D_{c,d},\ \min_{s,t\in S}
 \left(V_{c,s}+G_{s,t}+M_{t,d}\right)\right).
 $$
 
-The second term is a min-plus product: a car path to a boarding station, a scheduled train journey, and a car path from the arrival coordinates. We save the transport mode used to obtain the fastest time for each cell pair: car-only routes (0), routes where rail is strictly faster (1), and routes where car and rail differ by less than five minutes (2).
+The second term is a min-plus product, between a car time to a train station, a scheduled train itinerary, and a car ride from the arrival station to the final coordinates. Trips following the format car-train-car-train-car were excluded: having a car ready for a connection was assessed unrealistic. We save the transport mode used to obtain the final fastest time of each cell pair: car-only routes (0), routes where rail is strictly faster (1), and routes where car and rail differ by less than five minutes (2).
 
-We precompute this combination for each of the 21,584 routable origin cells. Every origin yields one row of 21,584 destination times and modes, so the final matrices contain approximately 466 million entries. A map query then selects one row and filters it using the chosen time budget.
+We precompute this for the 21,584 routable origin cells, each yielding one row of 21,584 destination times and modes: the final matrices contain approximately 466 million entries. Our final query selects the row corresponding to the cell the user selected, to instantly display the corresponding isochrone. 
 
 ### Local scale
 
 Local isochrones follow a similar logic, with a higher granularity (200-meter) that imposes a lower budget (maximum 60 minutes). We use the precomputed 5-kilometer grid as a raw filter of reachable locations from the departure coordinates. We then compute a finer 200-meter grid.
 
-At this scale, we introduce walking. An OSRM foot-routing extract was very large and computationally intensive. We therefore use a crow-fly walking estimate at 3 km/h. The two approaches produce almost identical results in our tests, which is the trade-off between realism and feasibility. Crow-fly walking ignores obstacles: a river can be crossed even if no bridges exist. These cases are rare because foot coverage is limited compared with car and train, and the approach fills a major limitation of OSRM, since hikers need not follow explicitly mapped paths.
-
-Computing these local isochrones takes 3–6 minutes on average.
+Walking is only introduced at this scale. An OSRM foot-routing extract was very large and computationally intensive: we instead rely on a crow-fly walking estimate at 3 km/h. The two approaches produce almost identical results in our tests, which is the trade-off we face between realism and computational feasibility. Crow-fly walking ignores obstacles: a river can be crossed even if no bridges exist. These cases are rare because foot coverage is limited compared with car and train, and the crow-fly approach does fills a major limitation of OSRM: walking is per nature continuous, hikers needn't explicitely follow mapped path as long as they avoid cliffs and highways. Computing these local isochrones takes 3–6 minutes on average, against over one hour when OSRM foot path finding is used.
 
 
 <p align="center"><img src="data/figures/Fig4A.png" width="50%"><img src="data/figures/Fig4B.png" width="50%"></p>
@@ -92,9 +90,32 @@ Computing these local isochrones takes 3–6 minutes on average.
 *Figure 4: Sixty-minute multimodal isochrone of Dijon. Left: travel-time representation. Right: transport mode.*
 
 
-
-
 ## Results
+
+Figure 1 displays a striking example of "spatial inversion", a concept notably presented by Chapelon (2018), where the fastest path isn't the shortest one, and instead follows an unintuitive paths (here, through Paris) to join high speed transportation channels, indicating slow local networks, might it be train or road.
+
+Setting the budget of the isochrone clearly allows us to visualize "tunnel effect" (Chapelon, 2018), where using the faster railway network gives access to spaces that cannot be reached if driving is used alone. Figure 5 gives a striking example of this phenomenon: from Lyon and Marseille, with a budget of respectively 3 and 4 hours, Paris and the area surrounding the capital is an island of accessibility.
+
+<p align="center"><img src="data/figures/Fig5A.png" width="50%"><img src="data/figures/Fig5B.png" width="50%"></p>
+
+*Figure 5: Tunnel effect observed around Paris, from Lyon and Marseille*
+
+Since our national map is based on the fastest time between any two cells in the country, we can filter cells that are reachable withing a given time budget from a set origin cell. This allows for an easily understandable answer to the question "Where can I go in $x$ minutes from where I live?", as underlined by the timelapse presented in figure 6.
+
+<p align="center"><img src="data/figures/Fig6.gif" width="70%"></p>
+
+*Figure 6: Reachable cells from Bordeaux, from 0 to 180 minutes*
+
+We can also optimize this approach, finding the origin cell that maximisez the amount of reachable cells for any given budget, as underlined in figure 7. Paris central position is highly underlined.
+
+<p align="center"><img src="data/figures/Fig7.gif" width="70%"></p>
+
+*Figure 7: Optimal multimodal isochrone, from a 0 to 400 minutes budget*
+
+
+## Conclusion
+
+Our approach reconstructs space-time visualization for metropolitan France using a national precomputed multimodal isochrone and high-granularity local isochrones. Our pipeline aims at being as realistic as possible from an optimal perspective, but concrete improvements remain, including (1) implementation of a congestion-aware road system, to improve the relative added value of the railway network, (2) OSRM foot routing, and (3) averaging optimal train times across the $x$ best results.
 
 ## Replication
 
@@ -138,10 +159,6 @@ For **local isochrones**, use this command:
 python scripts/main-individual.py --nom {Name} --coord {xx.xxxxx,yy.yyyyy}
 ```
 For example, the map `maps/output/MAP_Dijon_1h_0.2km.html` was generated using `python3 scripts/main-individual.py --nom Dijon --coord 47.3220,5.0415`; computation took 4 minutes and 41 seconds. Query options can be displayed using `python3 scripts/main-individual.py --help`.
-
-## Conclusion
-
-Our approach reconstructs space-time visualization for metropolitan France using a national precomputed multimodal isochrone and high-granularity local isochrones. Our pipeline aims at being as realistic as possible from an optimal perspective, but concrete improvements remain, including (1) implementation of a congestion-aware road system, to improve the relative added value of the railway network, (2) OSRM foot routing, and (3) averaging optimal train times across the $x$ best results.
 
 
 ## References
