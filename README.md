@@ -102,13 +102,13 @@ Setting the budget of the isochrone clearly allows us to visualize "tunnel effec
 
 Since our national map is based on the fastest time between any two cells in the country, we can filter cells that are reachable withing a given time budget from a set origin cell. This allows for an easily understandable answer to the question "Where can I go in $x$ minutes from where I live?", as underlined by the timelapse presented in figure 6.
 
-<p align="center"><img src="data/figures/Fig6.gif" width="70%"></p>
+<p align="center"><img src="data/figures/Fig6.gif" width="60%"></p>
 
 *Figure 6: Reachable cells from Bordeaux, from 0 to 180 minutes*
 
-We can also optimize this approach, finding the origin cell that maximisez the amount of reachable cells for any given budget, as underlined in figure 7. Paris central position is highly underlined.
+We can also optimize this approach, finding the origin cell that maximisez the amount of reachable cells for any given budget, as underlined in figure 7. Paris central position is highly noticable, as well as the isolation of Occitania relative to the capital.
 
-<p align="center"><img src="data/figures/Fig7.gif" width="70%"></p>
+<p align="center"><img src="data/figures/Fig7.gif" width="60%"></p>
 
 *Figure 7: Optimal multimodal isochrone, from a 0 to 400 minutes budget*
 
