@@ -97,7 +97,9 @@ def itinerary(origin_lat, origin_lon, destination_lat, destination_lon):
         np.argmin(refined), refined.shape)
     start_station = start_stations[start_index]
     end_station = end_stations[end_index]
-    total = float(refined[start_index, end_index])
+    total = (
+        float(refined[start_index, end_index])
+        + transit.BOARDING_BUFFER_MINUTES)
 
     try:
         direct = osrm.route_leg(
@@ -123,8 +125,14 @@ def itinerary(origin_lat, origin_lon, destination_lat, destination_lon):
     (elapsed, stop_id, predecessor), date, trips = best
     raw = transit.journey_legs(stop_id, predecessor)
 
-    legs = [osrm.route_leg(
-        (origin_lat, origin_lon), station_coordinate(start_id))]
+    first_car = osrm.route_leg(
+        (origin_lat, origin_lon), station_coordinate(start_id))
+    first_car['min'] = round(
+        first_car['min'] + transit.BOARDING_BUFFER_MINUTES, 1)
+    first_car['kmh'] = (
+        round(first_car['km'] / first_car['min'] * 60)
+        if first_car['min'] else 0)
+    legs = [first_car]
     for trip, board_index, alight_index in raw:
         sequence, route_type = trips[trip]
         board = sequence[board_index]

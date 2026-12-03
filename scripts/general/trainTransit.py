@@ -25,6 +25,7 @@ GTFS = ROOT / 'data' / 'Export_OpenData_SNCF_GTFS_NewTripId'
 SERVICE_DATES = tuple(datetime.date(2027, 1, 11) + datetime.timedelta(days=i) for i in range(7)) # On considère la 2ème semaine de janvier comme semaine lambda d'horaires de trains
 SAME_STATION_TRANSFER_MINUTES, NEARBY_TRANSFER_RADIUS_METERS, NEARBY_TRANSFER_FIXED_MINUTES = 5, 1500, 5
 WALKING_DISTANCE_FACTOR, PARIS_TRANSFER_BUFFER_MINUTES = 1.3, 10
+BOARDING_BUFFER_MINUTES = 5
 PARIS_STATION_IDS = {'stlazare': 'StopArea:OCE87384008', 'nord': 'StopArea:OCE87271007', 'est': 'StopArea:OCE87113001',
     'montparnasse': 'StopArea:OCE87391003', 'austerlitz': 'StopArea:OCE87547000', 'lyon': 'StopArea:OCE87686006', 'bercy': 'StopArea:OCE87686667'}
 PARIS_TRANSFER_MINUTES = {
@@ -158,7 +159,9 @@ def load_network():
                 (
                     row['stop_id'],
                     seconds(row['arrival_time']),
-                    seconds(row['departure_time']),)
+                    seconds(row['departure_time']),
+                    int(row.get('pickup_type') or 0),
+                    int(row.get('drop_off_type') or 0),)
                 for row in rows if row['stop_id'] in stops]
 
             if not sequence:
@@ -167,7 +170,9 @@ def load_network():
                 sequence,
                 route_types.get(trip_meta[trip_id][1], ''))
 
-            for index, (stop_id, _arrival, departure) in enumerate(sequence):
+            for index, (
+                    stop_id, _arrival, departure,
+                    _pickup_type, _drop_off_type) in enumerate(sequence):
                 departures[stop_station[stop_id]].append(
                     (departure, trip_id, index, stop_id))
         for options in departures.values():
@@ -185,9 +190,12 @@ def add_stops(heap, distance, sequence, start, stop, route_type=None,
               previous=None, deadline=None):
     stop = min(stop, len(sequence))
     for position in range(start, stop):
-        stop_id, arrival, _departure = sequence[position]
+        stop_id, arrival, _departure, _pickup_type, drop_off_type = (
+            sequence[position])
         if deadline is not None and arrival > deadline:
             break
+        if drop_off_type == 1:
+            continue
         if stop_id in distance and arrival >= distance[stop_id]:
             continue
         distance[stop_id] = arrival
@@ -276,6 +284,8 @@ def one_departure_station(origin_station, stop_station, trips, departures,
         distance_to, last_route_type, board_index = {}, {}, {}
         heap = []
         first_sequence, first_type = trips[first_trip]
+        if first_sequence[first_index][3] == 1:
+            continue
         first_stop = first_sequence[first_index][0]
         distance_to[first_stop] = home_departure
         last_route_type[first_stop] = first_type
@@ -307,6 +317,8 @@ def one_departure_station(origin_station, stop_station, trips, departures,
                     if deadline is not None and departure > deadline:
                         break
                     sequence, next_type = trips[next_trip]
+                    if sequence[index][3] == 1:
+                        continue
                     limit = board_index.get(next_trip, len(sequence))
                     if index >= limit:
                         continue
@@ -323,6 +335,8 @@ def find_journey(origin_station, destination_station, departure, first_trip,
                  limit_seconds):
     deadline = departure + limit_seconds
     sequence = trips[first_trip][0]
+    if sequence[first_index][3] == 1:
+        return None
     start = sequence[first_index][0]
     distance, predecessor = {start: departure}, {start: None}
     board = {first_trip: first_index}
@@ -351,6 +365,8 @@ def find_journey(origin_station, destination_station, departure, first_trip,
                 if next_departure > deadline:
                     break
                 sequence = trips[next_trip][0]
+                if sequence[index][3] == 1:
+                    continue
                 limit = board.get(next_trip, len(sequence))
                 if index >= limit:
                     continue
@@ -431,14 +447,18 @@ def command_sweep(args):
             )
             if not math.isfinite(access_seconds):
                 continue
-            max_train_seconds = args.budget * 60 - access_seconds
+            max_train_seconds = (
+                args.budget * 60 - access_seconds
+                - BOARDING_BUFFER_MINUTES * 60)
             if max_train_seconds <= 0:
                 continue
             station_best = one_departure_station(
                 stop_station[origin_id], stop_station, trips,
                 departures, transfers, max_train_seconds)
             for stop_id, (train_seconds, route_type) in station_best.items():
-                elapsed = train_seconds + access_seconds
+                elapsed = (
+                    train_seconds + access_seconds
+                    + BOARDING_BUFFER_MINUTES * 60)
                 if elapsed > args.budget * 60:
                     continue
                 old = day_best.get(stop_id)

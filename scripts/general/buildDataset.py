@@ -14,6 +14,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SCRIPTS))
 
 from general import console, osrm
+from general.trainTransit import BOARDING_BUFFER_MINUTES
 
 ROOT = SCRIPTS.parent
 STOPS = ROOT / 'data' / 'Export_OpenData_SNCF_GTFS_NewTripId' / 'stops.txt'
@@ -275,12 +276,16 @@ def minplus_block(to_stations, transit, to_cells, direct, output, modes): # 0 = 
             for end_station in range(station_count):
                 train_minutes = transit[start_station, end_station]
                 if math.isfinite(train_minutes):
-                    candidate = car_minutes + train_minutes
                     if train_minutes > 0:
+                        candidate = (
+                            car_minutes + train_minutes
+                            + BOARDING_BUFFER_MINUTES)
                         if candidate < train_at_station[end_station]:
                             train_at_station[end_station] = candidate
-                    elif candidate < car_at_station[end_station]:
-                        car_at_station[end_station] = candidate
+                    else:
+                        candidate = car_minutes + train_minutes
+                        if candidate < car_at_station[end_station]:
+                            car_at_station[end_station] = candidate
         car_at_destination = np.full(
             destination_count, np.inf, dtype=np.float64)
         train_at_destination = np.full(

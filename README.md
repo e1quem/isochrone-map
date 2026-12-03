@@ -50,7 +50,16 @@ We use OpenStreetMap community data and the LAEA projection used by INSEE in its
 
 The 5-kilometer granularity results from the exponential cost of computations, in a trade-off with accuracy. The current grid contains 21,626 cells, of which 21,584 are routable. The precomputed time matrix therefore contains $21{,}584^2=465{,}869{,}056$ cell pairs. While hexagonal cells allow for a more accurate map, we retain square-shaped cells to ensure INSEE compatibility. Each square is represented by its center, its reference point. It is the latter that is snapped to the closest available road, and a cell is rejected if this dot lies outside of France's borders, or is farther than 5 kilometers from the extracted road network, explaining empty squares in the Alps. We lower this snap threshold to 400m at the 200-meter resolution.
 
-Using GTFS data, we extract 3,425 parent stations as nodes, of which 3,277 lie within the national borders [Figure 3]. We compute a $3{,}425 \times 3{,}425$ train-time matrix $G$, station-to-cell times $M$ ($3{,}425 \times 21{,}584$), cell-to-station times $V$ ($21{,}584 \times 3{,}425$), a direct car matrix $D$ ($21{,}584 \times 21{,}584$), and the merged time and mode matrices. Let $S$ be the set of parent stations. For every ordered pair $s,t\in S$, the train matrix is
+Using GTFS data, we extract 3,425 parent stations as nodes, of which 3,277 lie within the national borders [Figure 3]. Our reference weeks covers 15,096 distinct trips, with 9,300 to 9,500 trips on weekdays, 5,713 on Saturday and 4,964 on Sunday. Trains are mostly regional trains: TER account for 74% of trips, and TGV InOui, Ouigo and Intercités account for the remaining 13%. 1,097 coach trips and 384 tram trips are taken into account.
+
+<p align="center">
+  <img src="data/figures/Fig3.png" alt="Figure 3 - Stations and direct rail links within the mapped national perimeter" width="50%">
+</p>
+
+*Figure 3: Stations and direct rail links within the metropolitan France borders, excluding Corsica.*
+
+
+We compute a $3{,}425 \times 3{,}425$ train-time matrix $G$, station-to-cell times $M$ ($3{,}425 \times 21{,}584$), cell-to-station times $V$ ($21{,}584 \times 3{,}425$), a direct car matrix $D$ ($21{,}584 \times 21{,}584$), and the merged time and mode matrices. Let $S$ be the set of parent stations. For every ordered pair $s,t\in S$, the train matrix is
 
 $$
 G_{s,t}=\min_{\tau\in\mathcal{D}_{s}}
@@ -59,30 +68,26 @@ $$
 
 where $D_s$ contains every departure timestamp from $s$ during the reference week, and $A_{s,t}(\tau)$ is the earliest arrival timestamp at station $t$ after departing from $s$ at $\tau$. We set $A_{s,t}(\tau)=+\infty$ when no journey exists. For each departure, our search expands along the remaining stops of the current trip and through later transfers. The minimum elapsed time over all departures and service days becomes $G_{s,t}$. This approach imposes no arbitrary start or arrival time: its goal is to find the shortest possible journey across the reference week. This is also its weakness: an optimal but rare time isn't realistic; we could instead use the average of $x$ fastest times. This train sweep was compared against RAPTOR on 8,571 origin–destination pairs, and no differences were observed.
 
-<p align="center">
-  <img src="data/figures/Fig3.png" alt="Figure 3 - Stations and direct rail links within the mapped national perimeter" width="50%">
-</p>
-
-*Figure 3: Stations and direct rail links within the metropolitan France borders, excluding Corsica.*
+We add a five-minute boarding buffer before the first train to account for station access and boarding. The buffer is applied once to each rail itinerary and is not added after arrival or at every train change. The GTFS sweep allows boarding only where `pickup_type != 1` and alighting only where `drop_off_type != 1`; missing values default to 0. A trip still traverses restricted stops, but they cannot be used to enter or leave it. Within $G$, a transfer between two trains at the same station already includes a fixed five-minute buffer. For national isochrones, walking between distinct stations is considered when their straight-line distance is below 1.5 km; the transfer then costs five minutes plus walking at 3 km/h over 1.3 times that distance.
 
 For the car matrix, for each routable cell $c$ and station $s$, OSRM table queries provide us with $V_{c,s}$ from cell to station, $M_{s,c}$ from station to cell, and $D_{c,d}$ for direct car travel. At the national scale, walking is ignored as it is never faster than driving across a 5-kilometer cell.
 
 When combining our car and train matrices, the fastest national journey from cell $c$ to cell $d$ is computed as
 
 $$
-T_{c,d}=\min\left(D_{c,d},\ \min_{s,t\in S}
-\left(V_{c,s}+G_{s,t}+M_{t,d}\right)\right).
+T_{c,d}=\min\left(D_{c,d},\ \min_{\substack{s,t\in S\\G_{s,t}>0}}
+\left(V_{c,s}+G_{s,t}+M_{t,d}+5\right)\right).
 $$
 
-The second term is a min-plus product, between a car time to a train station, a scheduled train itinerary, and a car ride from the arrival station to the final coordinates. Trips following the format car-train-car-train-car were excluded: having a car ready for a connection was assessed unrealistic. We save the transport mode used to obtain the final fastest time of each cell pair: car-only routes (0), routes where rail is strictly faster (1), and routes where car and rail differ by less than five minutes (2).
+The second term is a min-plus product between a car time to a train station, a scheduled train itinerary, and a car ride from the arrival station to the final coordinates. The additional five minutes represent boarding before the first train; they are included in the total journey time and therefore reduce the time available within a budget. Direct car routes receive no railway buffer. Trips following the format car-train-car-train-car were excluded because having a car ready for a connection was assessed as unrealistic. We save the transport mode used to obtain the final fastest time of each cell pair: car-only routes (0), routes where rail is strictly faster (1), and routes where car and rail differ by less than five minutes (2).
 
 We precompute this for the 21,584 routable origin cells, each yielding one row of 21,584 destination times and modes: the final matrices contain approximately 466 million entries. Our final query selects the row corresponding to the cell the user selected, to instantly display the corresponding isochrone. 
 
 ### Local scale
 
-Local isochrones follow a similar logic, with a higher granularity (200-meter) that imposes a lower budget (maximum 60 minutes). We use the precomputed 5-kilometer grid as a raw filter of reachable locations from the departure coordinates. We then compute a finer 200-meter grid.
+Local isochrones follow a similar logic, with a higher granularity (200-meter) that imposes a lower budget (maximum 60 minutes). We use the precomputed 5-kilometer grid as a raw filter of reachable locations from the departure coordinates. We then compute a finer 200-meter grid, filtering candidate stations for the initial car-train leg by excluding stations outside of a 150 km/H times budget circle surrounding the origin coordinates. The five-minute boarding buffer is deducted from the remaining local budget before train routing.
 
-Walking is only introduced at this scale. An OSRM foot-routing extract was very large and computationally intensive: we instead rely on a crow-fly walking estimate at 3 km/h. The two approaches produce almost identical results in our tests, which is the trade-off we face between realism and computational feasibility. Crow-fly walking ignores obstacles: a river can be crossed even if no bridges exist. These cases are rare because foot coverage is limited compared with car and train, and the crow-fly approach does fill a major limitation of OSRM: walking is per nature continuous, hikers needn't explicitly follow mapped path as long as they avoid cliffs and highways. Computing these local isochrones takes 3–6 minutes on average, against over one hour when OSRM foot path finding is used.
+Walking is only introduced at this scale. An OSRM foot-routing extract was very large and computationally intensive: we instead model walking estimate at 3 km/h. The two approaches produce almost identical results in our tests, which is the trade-off we face between realism and computational feasibility. Crow-fly walking ignores obstacles: a river can be crossed even if no bridges exist. These cases are rare because foot coverage is limited compared with car and train, and the crow-fly approach does fill a major limitation of OSRM: walking is per nature continuous, hikers needn't explicitly follow mapped path as long as they avoid cliffs and highways. Computing these local isochrones takes 3–6 minutes on average, against over one hour when OSRM foot path finding is used.
 
 
 <p align="center"><img src="data/figures/Fig4A.png" width="50%"><img src="data/figures/Fig4B.png" width="50%"></p>
@@ -112,29 +117,30 @@ We can also optimize this approach, finding the origin cell that maximises the a
 
 *Figure 7: Optimal multimodal isochrone, from a 0 to 400 minutes budget*
 
-Figure 8 shows 60-minute local isochrones for Paris, Toulouse, Lyon and Bordeaux. They can be found and explored in ``maps/output``, and opened in a web browser if the repo has been locally downloaded.
+Figure 8 shows 60-minute local isochrones for Paris, Toulouse, Lyon and Bordeaux. Tunnel effects can be noticed, and roads are clearly noticeable. Transportation modes for Dijon at the 60 minutes scale be seen in Figure 4. They can be found and explored in ``maps/output``, and opened in a web browser if the repo has been locally downloaded.
 
 <p align="center">
-  <img src="data/figures/Fig8A.png" width="50%">
-  <img src="data/figures/Fig8B.png" width="50%">
+  <img src="data/figures/Fig8A.png" width="48%">
+  <img src="data/figures/Fig8B.png" width="48%">
 </p>
 <p align="center">
-  <img src="data/figures/Fig8C.png" width="50%">
-  <img src="data/figures/Fig8D.png" width="50%">
+  <img src="data/figures/Fig8C.png" width="48%">
+  <img src="data/figures/Fig8D.png" width="48%">
 </p>
 
-*Figure 8: 60 minutes isochrones : Paris, Toulouse, Lyon, Bordeaux.*
+*Figure 8: 60 minutes isochrones : Top left: Paris. Top right: Toulouse. Bottom left : Lyon. Bottom right: Bordeaux.*
 
+{parler de l'average}
 
 ## Conclusion
 
-Our approach reconstructs space-time visualization for metropolitan France using a national precomputed multimodal isochrone and high-granularity local isochrones. Our pipeline aims at being as realistic as possible from an optimal perspective, but concrete improvements remain, including (1) implementation of a congestion-aware road system, to improve the relative added value of the railway network, (2) OSRM foot routing, and (3) averaging optimal train times across the $x$ best results. The project could be further improved by enhancing our GTFS file, adding local transportation networks: subways, buses, trams, ferries.
+Our approach reconstructs space-time visualization for metropolitan France using a national precomputed multimodal isochrone and high-granularity local isochrones. Our pipeline aims at being as realistic as possible from an optimal perspective, but concrete improvements remain, including (1) implementation of a congestion-aware road system, to improve the relative added value of the railway network, (2) OSRM foot routing, and (3) averaging optimal train times across the $x$ best results. The project could be further improved by enhancing our GTFS file, adding local transportation networks: subways, buses, trams and ferries.
 
 ## Replication
 
 ### Build
 
-Replication is currently tailored for macOS, with Linux and Windows support planned. The final clone folder is 13 GB because of the large OSM files. 16 GB of RAM is more than enough to build all required files. Steps:
+Replication is currently tailored for macOS, with Linux and Windows support coming soon. The final clone folder is 13 GB because of the large OSM files. 16 GB of RAM is more than enough to build all required files. Steps:
 
 **(1)** Clone this repository.
 

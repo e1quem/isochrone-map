@@ -16,11 +16,12 @@ SCRIPTS = ROOT / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 
 from general import osrm
+from general.trainTransit import BOARDING_BUFFER_MINUTES
 
 GENERAL = SCRIPTS / 'general'
 GTFS = ROOT / 'data' / 'Export_OpenData_SNCF_GTFS_NewTripId'
 DEFAULT_OSRM_URL = 'http://127.0.0.1:5010'
-DATASET_FORMAT_VERSION = 5
+DATASET_FORMAT_VERSION = 6
 FIGURES = ROOT / 'data' / 'figures'
 
 
@@ -215,6 +216,7 @@ def write_manifest(step, paths, summary):
             'duration_unit': 'minutes',
             'inaccessible_value': 65535, # error value
             'direct_included': True,
+            'boarding_buffer_minutes': BOARDING_BUFFER_MINUTES,
             'mode_values': {'car_only': 0, 'train': 1, 'equivalent': 2},
             'mode_equivalent_below_minutes': 5,
             'mode_tie': 'train',
