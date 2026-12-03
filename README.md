@@ -18,7 +18,7 @@ Our contribution is a simple and concrete data visualization pipeline of multimo
 
 Gamper et al. (2011) define an isochrone as *the minimal, possibly disconnected subgraph containing every location that can reach the query point within a duration and by an arrival time*. We diverge from this definition by relaxing the set arrival time condition. Discontinuity is also described by Chapelon (2018) as a "tunnel effect" that we similarly observe in our results. In a multimodal isochrone, walking is by nature continuous in space and time while driving is continuous in time but bounded in space, and public transport is discrete in both.
 
-Dijkstra's (1959) algorithm introduced shortest path finding, followed by A* (Hart et al., 1968) in a destination-oriented logic. Papadias et al. (2003) extended this work, filtering candidates using straight-line distance before calculating network paths. Deng et al. (2009) work in a similar direction using incremental lower-bounds, and Potamias et al. (2009) and Gubichev et al. (2010) accelerate queries using approximation techniques. Algorithms for multimodal isochrones exist: MINE (Gamper et al., 2011), MINEX (Gamper et al., 2012) and MINET/MINETX (Krismer et al., 2017) progressively improved how network paths were computed. For GTFS data, RAPTOR (Delling et al., 2012) obtains earliest arrival time given a departure timestamp, and Range RAPTOR extends this method to departure windows. For example, Kim et al. (2026) derive continuous isochrones of reachable stops in South Korea using an optimized RAPTOR. We do not use those algorithms as they rely on a set departure or arrival time and/or are query-oriented: we instead minimise travel times over a representative week of train schedules.
+Dijkstra's (1959) algorithm introduced shortest path finding, followed by A* (Hart et al., 1968) in a destination-oriented logic. Papadias et al. (2003) extended this work, filtering candidates using straight-line distance before calculating network paths. Deng et al. (2009) work in a similar direction using incremental lower-bounds, and Potamias et al. (2009) and Gubichev et al. (2010) accelerate queries using approximation techniques. Algorithms for multimodal isochrones exist: MINE (Gamper et al., 2011), MINEX (Gamper et al., 2012) and MINET/MINETX (Krismer et al., 2017) progressively improved how network paths were computed. For GTFS data, RAPTOR (Delling et al., 2015) obtains earliest arrival time given a departure timestamp, and Range RAPTOR extends this method to departure windows. For example, Kim et al. (2026) derive continuous isochrones of reachable stops in South Korea using an optimized RAPTOR. We do not use those algorithms as they rely on a set departure or arrival time and/or are query-oriented: we instead minimise travel times over a representative week of train schedules.
 
 Zacher et al. (2026) provide the closest example to our approach: they build a national-scale isochrone for Germany. Pfertner et al. (2023) also calculate isochrones per 1.5-kilometer hexagon in Munich, linked to a 100-meter population grid, and compare car, bicycle and public transport access. Bonsu and Bonin (2025) study Caen with a 200-meter INSEE grid and 15–90-minute budgets, but do not use a car-train approach: we use their 200-meter grid idea for its compatibility with national statistical data. UrbaLyon's 2024 health-access map combines walking, cycling and public transport in a local multimodal isochrone. For the Île-de-France region, the French government produced *Isochrones Modus*, a local public-transport isochrone with a maximum budget of 120 minutes. Traffic-sensitive models (Ding et al., 2008; Kanoulas et al., 2006, Ma et al., 2025) exist: for the moment, we do not use such congestion-aware approaches. Our main contribution is a data visualization one, as current literature supplies sufficient algorithmic material.
 
@@ -27,7 +27,7 @@ Zacher et al. (2026) provide the closest example to our approach: they build a n
 
 A national precomputed isochrone needs an exhaustive set of origin-destination combinations: approximately half a billion in our case. Hence why we do not use A*, as repeating the algorithm for each pair would be suboptimal whenever parts of the network overlap. We therefore use OSRM's preprocessed Multi-Level Dijkstra (MLD) algorithm to simulate shortest-duration car travel, taking into account road texture, as well as twists and turns of the infrastructure network.
 
-We do not use existing services such as OpenTripPlanner (OTP), since this accurate tool is query oriented and our exhaustive sweep doesn't match its scope. We nevertheless retain it as a comparison target. We do not use the Range RAPTOR used by OTP: our goal is to find the minimum scheduled rail duration between two stations anywhere during our reference week, not to limit ourselves to a singular time window.
+We do not use existing services such as OpenTripPlanner (OTP), since this accurate tool is query oriented and our exhaustive sweep doesn't match its scope. We do not use the Range RAPTOR used by OTP: our goal is to find the minimum scheduled rail duration between two stations anywhere during our reference week, not to limit ourselves to a singular time window.
 
 Many existing services (OpenRouteService, GraphHopper, Navitia, Smappen, Atelier°1, DRIEAT, Mapnificent) offer isochrone calculations, but are either limited in budget and/or do not offer multimodal isochrones. It's the lack of a high-time-budget multimodal isochrone tool that initially drove this project.
 
@@ -48,7 +48,7 @@ We use OpenStreetMap community data and the LAEA projection used by INSEE in its
 
 ### National scale
 
-The 5-kilometer granularity results from the exponential cost of computations, in a trade-off with accuracy. The current grid contains 21,626 cells, of which 21,584 are routable. The precomputed time matrix therefore contains $21{,}584^2=465{,}869{,}056$ cell pairs. While hexagonal cells allows for a more accurate map, we retain square-shaped cells to ensure INSEE compatibility. Each square is represented by its center, its reference point. It is the latter that is snapped to the closest available road, and a cell is rejected if this dot lies outside of France's borders, or is farther than 5 kilometers from the extracted road network, explaining empty squares in the Alps. We lower this snap threshold to 400m at the 200-meter resolution.
+The 5-kilometer granularity results from the exponential cost of computations, in a trade-off with accuracy. The current grid contains 21,626 cells, of which 21,584 are routable. The precomputed time matrix therefore contains $21{,}584^2=465{,}869{,}056$ cell pairs. While hexagonal cells allow for a more accurate map, we retain square-shaped cells to ensure INSEE compatibility. Each square is represented by its center, its reference point. It is the latter that is snapped to the closest available road, and a cell is rejected if this dot lies outside of France's borders, or is farther than 5 kilometers from the extracted road network, explaining empty squares in the Alps. We lower this snap threshold to 400m at the 200-meter resolution.
 
 Using GTFS data, we extract 3,425 parent stations as nodes, of which 3,277 lie within the national borders [Figure 3]. We compute a $3{,}425 \times 3{,}425$ train-time matrix $G$, station-to-cell times $M$ ($3{,}425 \times 21{,}584$), cell-to-station times $V$ ($21{,}584 \times 3{,}425$), a direct car matrix $D$ ($21{,}584 \times 21{,}584$), and the merged time and mode matrices. Let $S$ be the set of parent stations. For every ordered pair $s,t\in S$, the train matrix is
 
@@ -82,7 +82,7 @@ We precompute this for the 21,584 routable origin cells, each yielding one row o
 
 Local isochrones follow a similar logic, with a higher granularity (200-meter) that imposes a lower budget (maximum 60 minutes). We use the precomputed 5-kilometer grid as a raw filter of reachable locations from the departure coordinates. We then compute a finer 200-meter grid.
 
-Walking is only introduced at this scale. An OSRM foot-routing extract was very large and computationally intensive: we instead rely on a crow-fly walking estimate at 3 km/h. The two approaches produce almost identical results in our tests, which is the trade-off we face between realism and computational feasibility. Crow-fly walking ignores obstacles: a river can be crossed even if no bridges exist. These cases are rare because foot coverage is limited compared with car and train, and the crow-fly approach does fills a major limitation of OSRM: walking is per nature continuous, hikers needn't explicitely follow mapped path as long as they avoid cliffs and highways. Computing these local isochrones takes 3–6 minutes on average, against over one hour when OSRM foot path finding is used.
+Walking is only introduced at this scale. An OSRM foot-routing extract was very large and computationally intensive: we instead rely on a crow-fly walking estimate at 3 km/h. The two approaches produce almost identical results in our tests, which is the trade-off we face between realism and computational feasibility. Crow-fly walking ignores obstacles: a river can be crossed even if no bridges exist. These cases are rare because foot coverage is limited compared with car and train, and the crow-fly approach does fill a major limitation of OSRM: walking is per nature continuous, hikers needn't explicitly follow mapped path as long as they avoid cliffs and highways. Computing these local isochrones takes 3–6 minutes on average, against over one hour when OSRM foot path finding is used.
 
 
 <p align="center"><img src="data/figures/Fig4A.png" width="50%"><img src="data/figures/Fig4B.png" width="50%"></p>
@@ -100,22 +100,35 @@ Setting the budget of the isochrone clearly allows us to visualize "tunnel effec
 
 *Figure 5: Tunnel effect observed around Paris, from Lyon and Marseille*
 
-Since our national map is based on the fastest time between any two cells in the country, we can filter cells that are reachable withing a given time budget from a set origin cell. This allows for an easily understandable answer to the question "Where can I go in $x$ minutes from where I live?", as underlined by the timelapse presented in figure 6.
+Since our national map is based on the fastest time between any two cells in the country, we can filter cells that are reachable within a given time budget from a set origin cell. This allows for an easily understandable answer to the question "Where can I go in $x$ minutes from where I live?", as underlined by the timelapse presented in figure 6.
 
-<p align="center"><img src="data/figures/Fig6.gif" width="60%"></p>
+<p align="center"><img src="data/figures/Fig6.gif" width="50%"></p>
 
 *Figure 6: Reachable cells from Bordeaux, from 0 to 180 minutes*
 
-We can also optimize this approach, finding the origin cell that maximisez the amount of reachable cells for any given budget, as underlined in figure 7. Paris central position is highly noticable, as well as the isolation of Occitania relative to the capital.
+We can also optimize this approach, finding the origin cell that maximises the amount of reachable cells for any given budget, as underlined in figure 7. Paris central position is highly noticeable, as well as the isolation of Occitania relative to the capital.
 
-<p align="center"><img src="data/figures/Fig7.gif" width="60%"></p>
+<p align="center"><img src="data/figures/Fig7.gif" width="50%"></p>
 
 *Figure 7: Optimal multimodal isochrone, from a 0 to 400 minutes budget*
+
+Figure 8 shows 60-minute local isochrones for Paris, Toulouse, Lyon and Bordeaux. They can be found and explored in ``maps/output``, and opened in a web browser if the repo has been locally downloaded.
+
+<p align="center">
+  <img src="data/figures/Fig8A.png" width="50%">
+  <img src="data/figures/Fig8B.png" width="50%">
+</p>
+<p align="center">
+  <img src="data/figures/Fig8C.png" width="50%">
+  <img src="data/figures/Fig8D.png" width="50%">
+</p>
+
+*Figure 8: 60 minutes isochrones : Paris, Toulouse, Lyon, Bordeaux.*
 
 
 ## Conclusion
 
-Our approach reconstructs space-time visualization for metropolitan France using a national precomputed multimodal isochrone and high-granularity local isochrones. Our pipeline aims at being as realistic as possible from an optimal perspective, but concrete improvements remain, including (1) implementation of a congestion-aware road system, to improve the relative added value of the railway network, (2) OSRM foot routing, and (3) averaging optimal train times across the $x$ best results.
+Our approach reconstructs space-time visualization for metropolitan France using a national precomputed multimodal isochrone and high-granularity local isochrones. Our pipeline aims at being as realistic as possible from an optimal perspective, but concrete improvements remain, including (1) implementation of a congestion-aware road system, to improve the relative added value of the railway network, (2) OSRM foot routing, and (3) averaging optimal train times across the $x$ best results. The project could be further improved by enhancing our GTFS file, adding local transportation networks: subways, buses, trams, ferries.
 
 ## Replication
 
