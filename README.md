@@ -75,7 +75,7 @@ For the car matrix, for each routable cell $c$ and station $s$, OSRM table queri
 When combining our car and train matrices, the fastest national journey from cell $c$ to cell $d$ is computed as
 
 $$
-T_{c,d}=\min\left(D_{c,d},\ \min_{\substack{s,t\in S\\G_{s,t}>0}}
+T_{c,d}=\min\left(D_{c,d},\ \min_{\substack{s,t\in S G_{s,t}>0}}
 \left(V_{c,s}+G_{s,t}+M_{t,d}+5\right)\right).
 $$
 
