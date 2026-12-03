@@ -48,9 +48,9 @@ We use OpenStreetMap community data and the LAEA projection used by INSEE in its
 
 ### National scale
 
-The 5-kilometer granularity results from the exponential cost of computations, in a trade-off with accuracy. The current grid contains 21,626 cells, of which 21,584 are routable. The precomputed time matrix therefore contains $21{,}584^2=465{,}869{,}056$ cell pairs. While hexagonal cells allow for a more accurate map, we retain square-shaped cells to ensure INSEE compatibility. Each square is represented by its center, its reference point. It is the latter that is snapped to the closest available road, and a cell is rejected if this dot lies outside of France's borders, or is farther than 5 kilometers from the extracted road network, explaining empty squares in the Alps. We lower this snap threshold to 400m at the 200-meter resolution.
+The 5-kilometer granularity results from the quadratic cost of computations, in a trade-off with accuracy. The current grid contains 21,626 cells, of which 21,584 are routable. The precomputed time matrix therefore contains $21{,}584^2=465{,}869{,}056$ cell pairs. While hexagonal cells allow for a more accurate map, we retain square-shaped cells to ensure INSEE compatibility. Each square is represented by its center, its reference point. It is the latter that is snapped to the closest available road, and a cell is rejected if this dot lies outside of France's borders, or is farther than 5 kilometers from the extracted road network, explaining empty squares in the Alps. We lower this snap threshold to 400m at the 200-meter resolution.
 
-Using GTFS data, we extract 3,425 parent stations as nodes, of which 3,277 lie within the national borders [Figure 3]. Our reference weeks covers 15,096 distinct trips, with 9,300 to 9,500 trips on weekdays, 5,713 on Saturday and 4,964 on Sunday. Trains are mostly regional trains: TER account for 74% of trips, and TGV InOui, Ouigo and Intercités account for the remaining 13%. 1,097 coach trips and 384 tram trips are taken into account.
+Using GTFS data, we extract 3,425 parent stations as nodes, of which 3,277 lie within the national borders [Figure 3]. Our reference week covers 15,096 distinct trips, with 9,300 to 9,500 trips on weekdays, 5,713 on Saturday and 4,964 on Sunday. Trains are mostly regional trains: TER account for 74% of trips, and TGV InOui, Ouigo and Intercités account for 11%. 1,097 coach trips and 384 tram trips are taken into account.
 
 <p align="center">
   <img src="data/figures/Fig3.png" alt="Figure 3 - Stations and direct rail links within the mapped national perimeter" width="50%">
@@ -85,7 +85,7 @@ We precompute this for the 21,584 routable origin cells, each yielding one row o
 
 ### Local scale
 
-Local isochrones follow a similar logic, with a higher granularity (200-meter) that imposes a lower budget (maximum 60 minutes). We use the precomputed 5-kilometer grid as a raw filter of reachable locations from the departure coordinates. We then compute a finer 200-meter grid, filtering candidate stations for the initial car-train leg by excluding stations outside of a 150 km/H times budget circle surrounding the origin coordinates. The five-minute boarding buffer is deducted from the remaining local budget before train routing.
+Local isochrones follow a similar logic, with a higher granularity (200-meter) that imposes a lower budget (maximum 60 minutes). We use the precomputed 5-kilometer grid as a raw filter of reachable locations from the departure coordinates. We then compute a finer 200-meter grid, filtering candidate stations for the initial car-train leg by excluding those located outside a crow-fly distance circle assuming a speed of 150 km/h times budget circle surrounding the origin coordinates. The five-minute boarding buffer is deducted from the remaining local budget before train routing.
 
 Walking is only introduced at this scale. An OSRM foot-routing extract was very large and computationally intensive: we instead model walking estimate at 3 km/h. The two approaches produce almost identical results in our tests, which is the trade-off we face between realism and computational feasibility. Crow-fly walking ignores obstacles: a river can be crossed even if no bridges exist. These cases are rare because foot coverage is limited compared with car and train, and the crow-fly approach does fill a major limitation of OSRM: walking is per nature continuous, hikers needn't explicitly follow mapped path as long as they avoid cliffs and highways. Computing these local isochrones takes 3–6 minutes on average, against over one hour when OSRM foot path finding is used.
 
@@ -111,13 +111,17 @@ Since our national map is based on the fastest time between any two cells in the
 
 *Figure 6: Reachable cells from Bordeaux, from 0 to 180 minutes*
 
-We can also optimize this approach, finding the origin cell that maximises the amount of reachable cells for any given budget, as underlined in figure 7. Paris central position is highly noticeable, as well as the isolation of Occitania relative to the capital.
+We can also optimize this approach, finding the origin cell that maximises the amount of reachable cells for any given budget, as underlined in figure 7. Paris's central position is highly noticeable, as well as the isolation of Occitania relative to the capital.
 
 <p align="center"><img src="data/figures/Fig7.gif" width="50%"></p>
 
 *Figure 7: Optimal multimodal isochrone, from a 0 to 400 minutes budget*
 
-Figure 8 shows 60-minute local isochrones for Paris, Toulouse, Lyon and Bordeaux. Tunnel effects can be noticed, and roads are clearly noticeable. Transportation modes for Dijon at the 60 minutes scale be seen in Figure 4. They can be found and explored in ``maps/output``, and opened in a web browser if the repo has been locally downloaded.
+Given the fact we computed shortest-path for each cell pairs, we can hence compute the average time from any origin cell to all other cells of the country. This gives us a fixed, average isochrone for all of France, displayed in Figure 8.
+
+*Figure 8 to be placed here.*
+
+Figure 9 shows 60-minute local isochrones for Paris, Toulouse, Lyon and Bordeaux. Tunnel effects can be noticed, and road networks are clearly noticeable. Transportation modes for Dijon at the 60 minutes scale can be seen in Figure 4. They can be found and explored in ``maps/output``, and opened in a web browser if the repo has been locally downloaded.
 
 <p align="center">
   <img src="data/figures/Fig8A.png" width="48%">
@@ -128,13 +132,11 @@ Figure 8 shows 60-minute local isochrones for Paris, Toulouse, Lyon and Bordeaux
   <img src="data/figures/Fig8D.png" width="48%">
 </p>
 
-*Figure 8: 60 minutes isochrones : Top left: Paris. Top right: Toulouse. Bottom left : Lyon. Bottom right: Bordeaux.*
-
-{parler de l'average}
+*Figure 9: 60 minutes isochrones : Top left: Paris. Top right: Toulouse. Bottom left : Lyon. Bottom right: Bordeaux.*
 
 ## Conclusion
 
-Our approach reconstructs space-time visualization for metropolitan France using a national precomputed multimodal isochrone and high-granularity local isochrones. Our pipeline aims at being as realistic as possible from an optimal perspective, but concrete improvements remain, including (1) implementation of a congestion-aware road system, to improve the relative added value of the railway network, (2) OSRM foot routing, and (3) averaging optimal train times across the $x$ best results. The project could be further improved by enhancing our GTFS file, adding local transportation networks: subways, buses, trams and ferries.
+Our approach reconstructs space-time visualization for metropolitan France using a national precomputed multimodal isochrone and high-granularity local isochrones. Our pipeline aims at being as realistic as possible from an optimal perspective, but concrete improvements remain, including (1) implementation of a congestion-aware road system, to improve the relative added value of the railway network, (2) OSRM foot routing, and (3) averaging optimal train times across the $x$ best results. The project could be further improved by enhancing our GTFS file, adding local transportation networks: subways, buses, trams and ferries. INSEE data needs to be linked in further works to weigh transportation time per population.
 
 ## Replication
 
