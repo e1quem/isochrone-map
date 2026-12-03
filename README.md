@@ -75,7 +75,7 @@ For the car matrix, for each routable cell $c$ and station $s$, OSRM table queri
 When combining our car and train matrices, the fastest national journey from cell $c$ to cell $d$ is computed as
 
 $$
-T_{c,d}=\min\left(D_{c,d},\ \min_{\substack{s,t\in S\\G_{s,t}>0}}
+T_{c,d}=\min\left(D_{c,d},\ \min_{\substack{s,t\in S G_{s,t}>0}}
 \left(V_{c,s}+G_{s,t}+M_{t,d}+5\right)\right).
 $$
 
@@ -136,7 +136,7 @@ Figure 9 shows 60-minute local isochrones for Paris, Toulouse, Lyon and Bordeaux
 
 ## Conclusion
 
-Our approach reconstructs space-time visualization for metropolitan France using a national precomputed multimodal isochrone and high-granularity local isochrones. Our pipeline aims at being as realistic as possible from an optimal perspective, but concrete improvements remain, including (1) implementation of a congestion-aware road system, to improve the relative added value of the railway network, (2) OSRM foot routing, and (3) averaging optimal train times across the $x$ best results. The project could be further improved by enhancing our GTFS file, adding local transportation networks: subways, buses, trams and ferries. INSEE data needs to be linked in further works to weigh transportation time per population.
+Our approach reconstructs space-time visualization for metropolitan France using a national precomputed multimodal isochrone and high-granularity local isochrones. Our pipeline aims at being as realistic as possible from an optimal perspective, but concrete improvements remain, including (1) implementation of a congestion-aware road system, to improve the relative added value of the railway network, (2) OSRM foot routing, and (3) averaging optimal train times across the $x$ best results. The project could be further improved by enhancing our GTFS file, adding local transportation networks: subways, buses, trams and ferries. INSEE data needs to be linked in further works to weigh transportation time with population.
 
 ## Replication
 
