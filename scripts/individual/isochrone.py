@@ -49,7 +49,7 @@ def paths(name, budget, step):
         'stations': station_path,
         'stations_metadata': station_path + '.meta.json',
         'csv': os.path.join(TEMP_DIR, f'grille_resultat_{name}_{suffix}.csv'),
-        'html': os.path.join(ROOT, 'maps/output', f'MAP_{name}_{suffix}.html'),
+        'html': os.path.join(ROOT, 'maps/output', f'{name}_{suffix}.html'),
         'checkpoint': os.path.join(TEMP_DIR, f'checkpoint_{name}_{suffix}.json'),
     }
 

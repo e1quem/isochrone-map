@@ -107,29 +107,31 @@ Setting the budget of the isochrone clearly allows us to visualize "tunnel effec
 
 Since our national map is based on the fastest time between any two cells in the country, we can filter cells that are reachable within a given time budget from a set origin cell. This allows for an easily understandable answer to the question "Where can I go in $x$ minutes from where I live?", as underlined by the timelapse presented in figure 6.
 
-<p align="center"><img src="data/figures/Fig6.gif" width="50%"></p>
+<p align="center"><img src="data/figures/Fig6.gif" width="60%"></p>
 
 *Figure 6: Reachable cells from Bordeaux, from 0 to 180 minutes*
 
 We can also optimize this approach, finding the origin cell that maximises the amount of reachable cells for any given budget, as underlined in figure 7. Paris's central position is highly noticeable, as well as the isolation of Occitania relative to the capital.
 
-<p align="center"><img src="data/figures/Fig7.gif" width="50%"></p>
+<p align="center"><img src="data/figures/Fig7.gif" width="60%"></p>
 
 *Figure 7: Optimal multimodal isochrone, from a 0 to 400 minutes budget*
 
-Given the fact we computed shortest-path for each cell pairs, we can hence compute the average time from any origin cell to all other cells of the country. This gives us a fixed, average isochrone for all of France, displayed in Figure 8.
+Given the fact we computed shortest-path for each cell pairs, we can also compute the average time from any origin cell to all other cells of the country. This gives us a fixed, average map for all of France [Figure 8], where values range from 182 to 482 minutes, with Paris being the most "connected" part of the territory, and areas such as Britany and the Italian border being the most isolated ones. A Parisian living in the 12th arrondissement can hence consider that, if he wants to go to any part of the French metropolitan territory, it will take him, on average, 3 hours and 2 minutes using optimal car and train options.
 
-*Figure 8 to be placed here.*
+<p align="center"><img src="data/figures/Fig8.gif" width="60%"></p>
+
+*Figure 8: Average duration map, color grading represents average shortest-path duration from the origin to all other cells*
 
 Figure 9 shows 60-minute local isochrones for Paris, Toulouse, Lyon and Bordeaux. Tunnel effects can be noticed, and road networks are clearly noticeable. Transportation modes for Dijon at the 60 minutes scale can be seen in Figure 4. They can be found and explored in ``maps/output``, and opened in a web browser if the repo has been locally downloaded.
 
 <p align="center">
-  <img src="data/figures/Fig8A.png" width="48%">
-  <img src="data/figures/Fig8B.png" width="48%">
+  <img src="data/figures/Fig9A.png" width="48%">
+  <img src="data/figures/Fig9B.png" width="48%">
 </p>
 <p align="center">
-  <img src="data/figures/Fig8C.png" width="48%">
-  <img src="data/figures/Fig8D.png" width="48%">
+  <img src="data/figures/Fig9C.png" width="48%">
+  <img src="data/figures/Fig9D.png" width="48%">
 </p>
 
 *Figure 9: 60 minutes isochrones : Top left: Paris. Top right: Toulouse. Bottom left : Lyon. Bottom right: Bordeaux.*
@@ -179,7 +181,7 @@ For **local isochrones**, use this command:
  ```bash  
 python scripts/main-individual.py --nom {Name} --coord {xx.xxxxx,yy.yyyyy}
 ```
-For example, the map `maps/output/MAP_Dijon_1h_0.2km.html` was generated using `python3 scripts/main-individual.py --nom Dijon --coord 47.3220,5.0415`; computation took 4 minutes and 41 seconds. Query options can be displayed using `python3 scripts/main-individual.py --help`.
+For example, the map `maps/output/Dijon_1h_0.2km.html` was generated using `python3 scripts/main-individual.py --nom Dijon --coord 47.3220,5.0415`; computation took 4 minutes and 41 seconds. Query options can be displayed using `python3 scripts/main-individual.py --help`.
 
 
 ## References

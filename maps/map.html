@@ -319,7 +319,7 @@ async function toggleAverage(checked) {
   map.removeLayer(modeLayer);
   map.removeLayer(layer);
   try {
-    averageData ||= await (await fetch('./contents/average.json')).json();
+    averageData = await (await fetch('./contents/average.json', {cache: 'no-store'})).json();
     if (averageData.projection !== 'EPSG:3035') {
       throw new Error('La couche de durée moyenne doit être régénérée sur la grille LAEA.');
     }
