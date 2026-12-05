@@ -1,9 +1,9 @@
-# Visualizing Discrete Multimodal Isochrones
+# Visualizing Multimodal Isochrones
 
 <br>
 <p align="center"><img src="data/figures/Fig1A.png" width="50%"><img src="data/figures/Fig1B.png" width="50%"></p>
 
-*Figure 1: Annecy–Angoulême multimodal isochrone. The color gradient indicates space-time proximity; red indicates an optimal route using train and car, green indicates car, and purple indicates that both are equivalent within five minutes.*
+*Figure 1: Annecy–Angoulême multimodal isochrone. Left side: the color gradient indicates space-time proximity. Right side: red indicates an optimal route using train and car, green indicates car, and purple indicates that both are equivalent within five minutes.*
 
 ## Introduction
 
@@ -48,9 +48,9 @@ We use OpenStreetMap community data and the LAEA projection used by INSEE in its
 
 ### National scale
 
-The 5-kilometer granularity results from the quadratic cost of computations, in a trade-off with accuracy. The current grid contains 21,626 cells, of which 21,584 are routable. The precomputed time matrix therefore contains $21{,}584^2=465{,}869{,}056$ cell pairs. While hexagonal cells allow for a more accurate map and are extensively used in the literature, we retain square-shaped cells to ensure INSEE compatibility. Each square is represented by its center: its reference point. It is the latter that is snapped to the closest available road, and a cell is rejected if this dot lies outside of France's borders, or is farther than 5 kilometers from the extracted road network, explaining empty squares in the Alps. We lower this snapping threshold to 400m at the 200-meter resolution.
+The 5-kilometer granularity results from the quadratic cost of computations, in a trade-off with accuracy. At this scale, the grid contains 21,626 cells, of which 21,584 are routable. The precomputed time matrix therefore contains $21{,}584^2=465{,}869{,}056$ cell pairs. While hexagonal cells allow for a more accurate map and are extensively used in the literature, we retain square-shaped cells to ensure INSEE compatibility. Each square is represented by its center: its reference point. It is the latter that is snapped to the closest available road, and a cell is rejected if this dot lies outside of France's borders, or is farther than 5 kilometers from the extracted road network, explaining empty squares in the Alps. We lower this snapping threshold to 400m at the 200-meter resolution.
 
-Using GTFS data, we extract 3,425 parent stations as nodes, of which 3,277 lie within the national borders [Figure 3]. Our reference week covers 15,096 distinct trips, with 9,300 to 9,500 trips on weekdays, 5,713 on Saturday and 4,964 on Sunday. Trains are mostly regional trains: TER account for 74% of trips, and TGV InOui, Ouigo and Intercités account for 11%. 1,097 coach trips and 384 tram trips are taken into account.
+Using GTFS data, we extract 3,425 parent stations as nodes, of which 3,277 lie within the national borders [Figure 3]. Our reference week covers 15,096 distinct trips, with 9,300 to 9,500 trips being on weekdays, 5,713 on Saturday and 4,964 on Sunday. Trains are mostly regional trains: TER account for 74% of trips, and TGV InOui, Ouigo and Intercités account for 11%. 1,097 coach trips and 384 tram trips are taken into account.
 
 <p align="center">
   <img src="data/figures/Fig3.png" alt="Figure 3 - Stations and direct rail links within the mapped national perimeter" width="50%">
@@ -59,14 +59,14 @@ Using GTFS data, we extract 3,425 parent stations as nodes, of which 3,277 lie w
 *Figure 3: Stations and direct rail links within the metropolitan France borders, excluding Corsica.*
 
 
-Since cells, stations are trips are all finite at the 5-kilometer granularity over our reference week, we follow an exhaustive – almost brute-force – approach to compute the shortest-path between two cells. to We compute a $3{,}425 \times 3{,}425$ train-time matrix $G$, station-to-cell times $M$ ($3{,}425 \times 21{,}584$), cell-to-station times $V$ ($21{,}584 \times 3{,}425$), a direct car matrix $D$ ($21{,}584 \times 21{,}584$), and the merged time and mode matrices. Let $S$ be the set of parent stations. For every ordered pair $s,t\in S$, the train matrix is
+Since cells, stations and trips are all finite at the 5-kilometer granularity over our reference week, we follow an exhaustive – almost brute-force – approach to compute the shortest-path between all cells pairs. We compute a $3{,}425 \times 3{,}425$ station-to-station time matrix $G$, station-to-arrival-cell times $M$ ($3{,}425 \times 21{,}584$), origin-cell-to-station times $V$ ($21{,}584 \times 3{,}425$), a direct cell-to-cell car matrix $D$ ($21{,}584 \times 21{,}584$), and the merged time and mode matrices. Let $S$ be the set of parent stations. For every ordered pair $s,t\in S$, the train matrix is
 
 $$
 G_{s,t}=\min_{\tau\in\mathcal{D}_{s}}
 \left(A_{s,t}(\tau)-\tau\right),
 $$
 
-where $D_s$ contains every departure timestamp from $s$ during the reference week, and $A_{s,t}(\tau)$ is the earliest arrival timestamp at station $t$ after departing from $s$ at $\tau$. We set $A_{s,t}(\tau)=+\infty$ when no journey exists. For each departure, our search expands along the remaining stops of the current trip and through later transfers. The minimum elapsed time over all departures and service days becomes $G_{s,t}$. This approach imposes no arbitrary start or arrival time: its goal is to find the shortest possible journey across the reference week. This is also its weakness: an optimal but rare time isn't realistic; we could instead use the average of $x$ fastest times. This train sweep was compared against RAPTOR on 8,571 origin–destination pairs, and no differences were observed.
+where $D_s$ contains every departure timestamp from $s$ during the reference week, and $A_{s,t}(\tau)$ is the earliest arrival timestamp at station $t$ after departing from $s$ at $\tau$. We set $A_{s,t}(\tau)=+\infty$ when no journey exists. For each departure, our search expands along the remaining stops of the current trip and through later transfers. The minimum elapsed time over all departures and service days becomes $G_{s,t}$. This approach imposes no arbitrary start or arrival time: its goal is to find the shortest possible journey across the reference week. This is also its weakness: an optimal but rare time isn't realistic; we could instead use the average of $x$ fastest train times, or exclude the $y$ fastest train time, as the top finds could be *too* optimal. This train sweep was compared against RAPTOR on 8,571 origin–destination pairs, and no differences were observed.
 
 We add a five-minute boarding buffer to account for boarding time before the first train of the journey. The GTFS sweep allows boarding and alighting from the train only in station where GTFS data indicates that those actions are possible and legal. Within $G$, a transfer between two trains at the same station already includes a fixed five-minute buffer. For national isochrones, walking between distinct stations is considered only when their straight-line distance is below 1.5 km; the transfer then costs five minutes plus walking at 3 km/h over 1.3 times that distance.
 
