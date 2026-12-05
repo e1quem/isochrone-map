@@ -97,9 +97,9 @@ Walking is only introduced at this scale. An OSRM foot-routing extract was very 
 
 ## Results
 
-Figure 1 displays a striking example of "spatial inversion", a concept notably presented by Chapelon (2018), where the fastest path isn't the shortest one, and instead follows an unintuitive paths (here, through Paris) to join high speed transportation channels, indicating slow local networks, might it be train or road.
+Figure 1 displays a striking example of "spatial inversion" (Chapelon, 2018), where the fastest path (here the dotted line) isn't the shortest one: it instead follows a longer path, through Paris, that gives access to high speed national channels, indicating slow local networks, might it be train or road.
 
-Setting the budget of the isochrone clearly allows us to visualize "tunnel effect" (Chapelon, 2018), where using the faster railway network gives access to spaces that cannot be reached if driving is used alone. Figure 5 gives a striking example of this phenomenon: from Lyon and Marseille, with a budget of respectively 3 and 4 hours, Paris and the area surrounding the capital is an island of accessibility.
+Setting the budget of the isochrone clearly allows us to visualize a "tunnel effect" (Chapelon, 2018), where using the railway network gives access to "islands" that cannot be reached through driving alone. Figure 5 underlines this phenomenon for Lyon and Marseille, with a budget of 3 and 4 hours respectivelt: Paris and the area surrounding the capital is an island of accessibility.
 
 <p align="center"><img src="data/figures/Fig5A.png" width="50%"><img src="data/figures/Fig5B.png" width="50%"></p>
 
