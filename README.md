@@ -1,4 +1,4 @@
-# Visualizing multimodal isochrones
+# Visualizing Multimodal Isochrones
 
 <br>
 <p align="center"><img src="data/figures/Fig1A.png" width="50%"><img src="data/figures/Fig1B.png" width="50%"></p>
