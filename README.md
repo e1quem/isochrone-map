@@ -119,7 +119,7 @@ We can also optimize this approach, finding the origin cell that maximises the a
 
 Given the fact we computed shortest-path for each cell pairs, we can also compute the average time from any origin cell to all other cells of the country. This gives us a fixed, average map for all of France [Figure 8], where values range from 182 to 482 minutes, with Paris being the most "connected" part of the territory, and areas such as Britany and the Italian border being the most isolated ones. A Parisian living in the 12th arrondissement can hence consider that, if he wants to go to any part of the French metropolitan territory, it will take him, on average, 3 hours and 2 minutes using optimal car and train options.
 
-<p align="center"><img src="data/figures/Fig8.gif" width="60%"></p>
+<p align="center"><img src="data/figures/Fig8.png" width="60%"></p>
 
 *Figure 8: Average duration map, color grading represents average shortest-path duration from the origin to all other cells*
 
