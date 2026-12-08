@@ -23,6 +23,23 @@ CAR_HIGHWAYS = ','.join((
     'trunk_link', 'unclassified', 'winter_road', 'ice_road'))
 
 
+def latest_osm():
+    """Dernier fichier OSM France daté présent dans `data/osm`."""
+    dated = sorted(
+        path for path in OSM_DIR.glob('france-*.osm.pbf')
+        if FULL_OSM.fullmatch(path.name))
+    return dated[-1] if dated else None
+
+
+def preferred_osm():
+    """Fichier France daté préféré, puis latest, puis dernier fichier présent."""
+    for name in ('france-261030.osm.pbf', 'france-latest.osm.pbf'):
+        path = OSM_DIR / name
+        if path.is_file():
+            return path
+    return latest_osm()
+
+
 # Vérification des packages
 missing = [tool for tool in TOOLS if shutil.which(tool) is None]
 if missing:
@@ -55,15 +72,7 @@ for path in sorted(OSM_DIR.glob('france-routes-*.osm.pbf'), reverse=True):
         break
 
 if routes is None:
-    full = OSM_DIR / 'france-261030.osm.pbf'
-    if not full.is_file():
-        full = OSM_DIR / 'france-latest.osm.pbf'
-    if not full.is_file():
-        dated = sorted(
-            path for path in OSM_DIR.glob('france-*.osm.pbf')
-            if FULL_OSM.fullmatch(path.name))
-        full = dated[-1] if dated else None
-
+    full = preferred_osm()
     if full is None:
         print(
             f'[1/{TOTAL_STEPS}] Téléchargement des données OSM '
@@ -73,15 +82,10 @@ if routes is None:
             'curl', '-L', '--fail', '--retry', '3', '--remote-name',
             '--remote-header-name', '--output-dir', OSM_DIR, URL,
         ], check=True)
-        full = OSM_DIR / 'france-latest.osm.pbf'
-        if not full.is_file():
-            dated = sorted(
-                path for path in OSM_DIR.glob('france-*.osm.pbf')
-                if FULL_OSM.fullmatch(path.name))
-            if not dated:
-                raise SystemExit(
-                    'Le téléchargement OSM ne contient aucun fichier France')
-            full = dated[-1]
+        full = preferred_osm()
+        if full is None:
+            raise SystemExit(
+                'Le téléchargement OSM ne contient aucun fichier France')
 
     match = FULL_OSM.fullmatch(full.name)
     stamp = match.group(1) if match else 'latest'

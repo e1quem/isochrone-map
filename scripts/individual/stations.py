@@ -20,6 +20,11 @@ CAR_URL = os.environ.get('OSRM_CAR_URL', osrm.URL)
 
 
 def access_times(origin, stations, snap_limit_m, budget_seconds, url):
+    """Retourne les temps voiture en secondes pour les gares sous le budget.
+
+    L'origine et chaque destination doivent être snappées à `snap_limit_m` ou
+    moins. Les gares sont demandées par paquets de 500.
+    """
     errors = []
     snap = osrm.nearest_distance(origin, errors, url)
 
@@ -57,6 +62,11 @@ def access_times(origin, stations, snap_limit_m, budget_seconds, url):
 
 
 def main():
+    """Écrit les accès voiture et piéton aux gares pour une origine.
+
+    Le piéton est estimé en ligne droite à `osrm.WALK_KMH`. Le CSV final garde
+    l'union des gares accessibles en voiture ou à pied.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument('--nom', required=True)
     parser.add_argument('--lat', required=True, type=float)
@@ -103,6 +113,8 @@ def main():
 
     budget_seconds = args.budget * 60
     mode_times['pied'] = {}
+    # shortcut: marche à vol d'oiseau, sans barrières; passer à un routage piéton
+    # si l'accessibilité locale doit être opérationnelle.
     for station in stations:
         seconds = osrm.haversine_km(
             args.lat, args.lon, station['_lat'], station['_lon']
@@ -142,6 +154,7 @@ def main():
             'snap_limit_m': snap_limit_m,
             'modes': ['voiture', 'pied'],
         }, metadata_file, ensure_ascii=False, indent=2)
+    # CSV et métadonnées ne sont visibles qu'une fois les deux fichiers prêts.
     os.replace(csv_tmp, output_csv)
     os.replace(metadata_tmp, metadata_path)
     console.debug('ORIGIN', args.nom, args.lat, args.lon)

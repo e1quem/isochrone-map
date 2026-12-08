@@ -17,11 +17,11 @@ DATASET = Path(os.environ.get('ISOCHRONE_DATASET', osrm.dataset_paths()['dataset
 LMAX = 800
 GEOCODER_URL = 'https://data.geopf.fr/geocodage'
 DEBUG = os.environ.get('ISOCHRONE_DEBUG') == '1'
-with (DATASET / 'manifest.json').open(encoding='utf-8') as manifest_file:
-    STEP_M = int(json.load(manifest_file)['grid']['step_m'])
+with (DATASET / 'manifest.json').open(encoding='utf-8') as manifest_file: STEP_M = int(json.load(manifest_file)['grid']['step_m'])
 
 
 with np.load(DATASET / 'access.npz') as data:
+    # V va cellule -> gare, M va gare -> cellule; durées en minutes.
     V = data['V']
     M = data['M']
     KEYS = data['keys']
@@ -42,13 +42,15 @@ INDEX_BODY = json.dumps(
 ).encode()
 
 stops, stop_station, station_info, days, transfers = transit.load_network()
+# Headsign par trip_id pour afficher le libellé/destination du train.
 headsign = {
     row['trip_id']: row['trip_headsign']
-    for row in transit.read_csv(transit.GTFS / 'trips.txt')
-}
+    for row in transit.read_csv(transit.GTFS / 'trips.txt')}
 
 
+# ### UTILS ###
 def snap(mask, lat, lon):
+    """Trouve la cellule routable la plus proche en indices de grille."""
     i0, j0 = osrm.cell_index(lat, lon, STEP_M)
     indices = np.flatnonzero(mask)
     nearest = np.argmin(
@@ -56,10 +58,12 @@ def snap(mask, lat, lon):
     return int(indices[nearest])
 
 def station_coordinate(station_id):
+    """Latitude, longitude d'une gare GTFS."""
     station = station_info[station_id]
     return float(station['stop_lat']), float(station['stop_lon'])
 
 def geocode_request(operation, query):
+    """search/reverse via l'API Géocodage."""
     url = f'{GEOCODER_URL}/{operation}' + (f'?{query}' if query else '')
     request = urllib.request.Request(
         url, headers={'User-Agent': 'isochrone-map/7.0'})
@@ -67,9 +71,16 @@ def geocode_request(operation, query):
         return response.read()
 
 
+# ### CORE ###
 def itinerary(origin_lat, origin_lon, destination_lat, destination_lon):
+    """Construit un itinéraire voiture ou train pour la carte.
+
+    Le préfiltre train combine accès, matrice de train et sortie station. Les
+    meilleurs candidats sont ensuite recalculés avec les durées voiture OSRM.
+    """
     origin = snap(OK_ORIGIN, origin_lat, origin_lon)
     destination = snap(OK_DESTINATION, destination_lat, destination_lon)
+    # Préfiltre pas cher: accès voiture + train + sortie vers la cellule.
     candidates = V[origin].astype(np.float32)[:, None] + T
     best_start = np.argmin(candidates, axis=0)
     totals = (
@@ -77,6 +88,7 @@ def itinerary(origin_lat, origin_lon, destination_lat, destination_lon):
         + M[:, destination].astype(np.float32)
     )
     top = np.argsort(totals)[:60]
+    # Ajoute les meilleurs accès indépendants pour corriger le préfiltre grossier.
     end_stations = sorted(set(top.tolist()) | set(np.argsort(M[:, destination])[:15]))
     start_stations = sorted(
         set(best_start[top].tolist()) | set(np.argsort(V[origin])[:15]))
@@ -104,8 +116,9 @@ def itinerary(origin_lat, origin_lon, destination_lat, destination_lon):
     try:
         direct = osrm.route_leg(
             (origin_lat, origin_lon), (destination_lat, destination_lon))
-    except Exception:
+    except RuntimeError:
         direct = None
+    # La voiture directe gagne si elle est au moins aussi rapide que le train.
     if direct and (
             not np.isfinite(total)
             or start_station == end_station
@@ -122,7 +135,7 @@ def itinerary(origin_lat, origin_lon, destination_lat, destination_lon):
     if best is None:
         return {'error': 'Détail du train introuvable.'}
 
-    (elapsed, stop_id, predecessor), date, trips = best
+    (_elapsed, stop_id, predecessor), date, trips = best
     raw = transit.journey_legs(stop_id, predecessor)
 
     first_car = osrm.route_leg(
@@ -133,6 +146,7 @@ def itinerary(origin_lat, origin_lon, destination_lat, destination_lon):
         round(first_car['km'] / first_car['min'] * 60)
         if first_car['min'] else 0)
     legs = [first_car]
+    # Un leg par trip effectivement emprunté dans le meilleur journey.
     for trip, board_index, alight_index in raw:
         sequence, route_type = trips[trip]
         board = sequence[board_index]
@@ -164,6 +178,7 @@ def itinerary(origin_lat, origin_lon, destination_lat, destination_lon):
 
 
 class Handler(SimpleHTTPRequestHandler):
+    """Sert les cartes statiques et les endpoints JSON locaux."""
     def log_message(self, format, *args):
         if DEBUG:
             super().log_message(format, *args)
@@ -183,6 +198,7 @@ class Handler(SimpleHTTPRequestHandler):
             status=status)
 
     def do_GET(self):
+        """Route index, optimum, itinéraire et géocodage avant les fichiers."""
         parsed = urlparse(self.path)
         if parsed.path == '/api/index':
             self.send_body(INDEX_BODY)
@@ -232,6 +248,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def translate_path(self, path):
+        """N'expose que les deux grosses matrices dataset demandées par la carte."""
         if urlparse(path).path == '/dataset/full.npy':
             return str(DATASET / 'full.npy')
         if urlparse(path).path == '/dataset/full_modes.npy':
@@ -239,6 +256,7 @@ class Handler(SimpleHTTPRequestHandler):
         return super().translate_path(path)
 
     def send_head(self):
+        """Ajoute le support d'un range HTTP simple pour les matrices."""
         requested = self.headers.get('Range')
         path = self.translate_path(self.path)
         self._left = None
@@ -267,6 +285,7 @@ class Handler(SimpleHTTPRequestHandler):
         return source
 
     def copyfile(self, source, outputfile):
+        """Limite la copie au range annoncé dans `_left`."""
         left = self._left
         if left is None:
             super().copyfile(source, outputfile)
@@ -280,6 +299,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main():
+    """Lance le serveur local"""
     os.chdir(ROOT)
     server = ThreadingHTTPServer(('127.0.0.1', 8000), Handler)
     if not DEBUG:

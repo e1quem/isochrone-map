@@ -1,4 +1,5 @@
 from collections import defaultdict
+from contextlib import suppress
 from bisect import bisect_left
 from pathlib import Path
 import numpy as np
@@ -26,6 +27,8 @@ SERVICE_DATES = tuple(datetime.date(2027, 1, 11) + datetime.timedelta(days=i) fo
 SAME_STATION_TRANSFER_MINUTES, NEARBY_TRANSFER_RADIUS_METERS, NEARBY_TRANSFER_FIXED_MINUTES = 5, 1500, 5
 WALKING_DISTANCE_FACTOR, PARIS_TRANSFER_BUFFER_MINUTES = 1.3, 10
 BOARDING_BUFFER_MINUTES = 5
+
+# Correspondances entre les gares parisiennes
 PARIS_STATION_IDS = {'stlazare': 'StopArea:OCE87384008', 'nord': 'StopArea:OCE87271007', 'est': 'StopArea:OCE87113001',
     'montparnasse': 'StopArea:OCE87391003', 'austerlitz': 'StopArea:OCE87547000', 'lyon': 'StopArea:OCE87686006', 'bercy': 'StopArea:OCE87686667'}
 PARIS_TRANSFER_MINUTES = {
@@ -36,29 +39,47 @@ PARIS_TRANSFER_MINUTES = {
     'austerlitz': {'stlazare': 19, 'nord': 22, 'est': 18, 'montparnasse': 29, 'lyon': 7, 'bercy': 12},
     'lyon': {'stlazare': 13, 'nord': 17, 'est': 25, 'montparnasse': 26, 'austerlitz': 8, 'bercy': 6},
     'bercy': {'stlazare': 12, 'nord': 24, 'est': 19, 'montparnasse': 19, 'austerlitz': 14, 'lyon': 6},}
+
 OUTPUT_FIELDS = [
     'stop_id', 'stop_name', 'stop_lat', 'stop_lon',
     'seconds_totales', 'route_type', 'access_mode', 'jour',]
 WEEKDAYS_FR = ('lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche',)
 
 
+# ### UTILS ###
 def read_csv(path):
+    """Lit un CSV GTFS en UTF-8 avec BOM."""
     with open(path, encoding='utf-8-sig', newline='') as source:
         return list(csv.DictReader(source))
 
 def seconds(value):
+    """GTFS HH:MM:SS vers secondes depuis le début du service."""
     hours, minutes, secs = (int(part) for part in value.split(':'))
     return hours * 3600 + minutes * 60 + secs
 
 def budget_tag(minutes):
+    """Tag court du budget, `2h` ou `90min`."""
     return f'{minutes // 60}h' if minutes % 60 == 0 else f'{minutes}min'
 
 def hhmm(value):
+    """Secondes vers HH:MM, avec suffixe `(+Nj)` après 24h."""
     hours, minutes = divmod(int(value) // 60, 60)
     suffix = f' (+{hours // 24}j)' if hours >= 24 else ''
     return f'{hours % 24:02d}:{minutes:02d}{suffix}'
 
+
+def departures_after(options, ready):
+    """Premier départ dont l'heure est >= `ready`."""
+    return options[bisect_left(options, (ready,)):]
+
+
+# ### CORE ###
 def load_network():
+    """Charge les 7 jours GTFS et construit arrêts, gares et correspondances.
+
+    Retourne `stops`, `stop_station`, `station_info`, `days` et `transfers`.
+    Tous les temps de transfert et de trajet sont en secondes.
+    """
     exceptions = read_csv(GTFS / 'calendar_dates.txt')
     added, removed = defaultdict(set), defaultdict(set)
     for row in exceptions:
@@ -83,6 +104,7 @@ def load_network():
     for row in read_csv(GTFS / 'stop_times.txt'):
         trip_rows[row['trip_id']].append(row)
 
+    # Les arrêts enfants pointent vers leur gare parente quand elle existe.
     stop_station, station_info = {}, {}
     for stop_id, stop in stops.items():
         station_id = stop.get('parent_station') or stop_id
@@ -92,23 +114,23 @@ def load_network():
 
     station_coords = {}
     for station_id, row in station_info.items():
-        try:
+        with suppress(KeyError, TypeError, ValueError):
             station_coords[station_id] = (
                 float(row['stop_lat']), float(row['stop_lon']))
-        except (KeyError, TypeError, ValueError):
-            pass
 
     transfers = {
         station_id: {
             station_id: SAME_STATION_TRANSFER_MINUTES * 60}
         for station_id in station_info}
 
+    # Les correspondances parisiennes écrasent l'estimation locale.
     paris_pairs = {
         (PARIS_STATION_IDS[a], PARIS_STATION_IDS[b]):
             (minutes + PARIS_TRANSFER_BUFFER_MINUTES) * 60
         for a, row in PARIS_TRANSFER_MINUTES.items()
         for b, minutes in row.items()}
 
+    # Grille de 0.01° pour limiter les paires de gares proches à tester.
     cell_size = 0.01
     coord_grid = defaultdict(list)
     for station_id, (lat, lon) in station_coords.items():
@@ -142,6 +164,7 @@ def load_network():
 
     for service_date in SERVICE_DATES:
         date_key = service_date.strftime('%Y%m%d')
+        # Seules les exceptions de calendar_dates déterminent le service actif.
         active = added[date_key] - removed[date_key]
         active_trips = {
             trip_id
@@ -175,19 +198,21 @@ def load_network():
                     _pickup_type, _drop_off_type) in enumerate(sequence):
                 departures[stop_station[stop_id]].append(
                     (departure, trip_id, index, stop_id))
+        # Départs triés pour utiliser bisect sur l'heure de disponibilité.
         for options in departures.values():
             options.sort()
         days.append((service_date, trips, departures))
     return stops, stop_station, station_info, days, transfers
 
 
-def departures_after(options, ready):
-    return options[bisect_left(options, (ready,)):]
-
-
 def add_stops(heap, distance, sequence, start, stop, route_type=None,
               last_route=None, predecessor=None, trip=None, board_index=None,
               previous=None, deadline=None):
+    """Ajoute au heap les arrêts descendables d'un segment de train.
+
+    S'arrête au deadline, ignore les arrêts sans descente et ne remplace pas
+    une arrivée égale ou plus tardive. Met à jour predecessor quand demandé.
+    """
     stop = min(stop, len(sequence))
     for position in range(start, stop):
         stop_id, arrival, _departure, _pickup_type, drop_off_type = (
@@ -270,6 +295,12 @@ def add_stops(heap, distance, sequence, start, stop, route_type=None,
 # Dense hubs can be slower than that.
 def one_departure_station(origin_station, stop_station, trips, departures,
                           transfers, limit_seconds=None):
+    """Meilleur temps depuis une gare pour chaque gare atteinte.
+
+    Les valeurs sont `(secondes écoulées, route_type)`. Chaque départ garde un
+    état isolé: plus lent que l'ancien partage mais identique à la validation
+    RAPTOR.
+    """
     runs = [
         (departure, trip, index)
         for departure, trip, index, _stop_id
@@ -333,6 +364,10 @@ def one_departure_station(origin_station, stop_station, trips, departures,
 def find_journey(origin_station, destination_station, departure, first_trip,
                  first_index, trips, departures, transfers, stop_station,
                  limit_seconds):
+    """Reconstruit un trajet unique vers la gare cible sous le deadline.
+
+    Retourne `(secondes, stop final, predecessor)` ou None si aucun trajet.
+    """
     deadline = departure + limit_seconds
     sequence = trips[first_trip][0]
     if sequence[first_index][3] == 1:
@@ -380,6 +415,7 @@ def find_journey(origin_station, destination_station, departure, first_trip,
 
 
 def journey_legs(stop_id, predecessor):
+    """Remonte predecessor et retourne les legs train dans l'ordre du trajet."""
     legs = []
     while predecessor[stop_id] is not None:
         trip, board_index, alight_index, previous = predecessor[stop_id]
@@ -393,6 +429,11 @@ def journey_legs(stop_id, predecessor):
 
 def best_journey(origin, destination, expected_minutes, days, transfers,
                  stop_station):
+    """Cherche le trajet le plus rapide dans la semaine de service.
+
+    `expected_minutes` borne la première recherche; le meilleur résultat
+    resserre ensuite cette borne.
+    """
     limit = expected_minutes * 60 + 1 if math.isfinite(expected_minutes) else 86400
     best = None
     for date, trips, day_departures in days:
@@ -407,6 +448,12 @@ def best_journey(origin, destination, expected_minutes, days, transfers,
 
 
 def command_sweep(args):
+    """Écrit les gares atteignables pour une origine et un budget.
+
+    Produit le CSV train et ses métadonnées dans data/temp. Une origine peut
+    être plus rapide un autre jour; le CSV garde le meilleur jour et le mode
+    d'accès associé.
+    """
     tag = budget_tag(args.budget)
     origins_path = TEMP_DIR / f'stations{args.nom}_{tag}.csv'
     origins_meta_path = Path(f'{origins_path}.meta.json')
@@ -477,6 +524,7 @@ def command_sweep(args):
             flush=True,
         )
 
+    # CSV et metadata sont remplacés seulement après écriture complète.
     output_tmp = Path(f'{output_path}.tmp')
     with output_tmp.open('w', encoding='utf-8', newline='') as output:
         writer = csv.DictWriter(
@@ -517,6 +565,11 @@ def command_sweep(args):
 
 
 def command_matrix(args):
+    """Produit transit.npz, matrice gare-gare en minutes.
+
+    Chaque ligne correspond à une gare parente GTFS. Le fichier est écrit
+    atomiquement et ne peut pas écraser une sortie existante.
+    """
     output = Path(args.output)
     if output.exists():
         raise FileExistsError(f'Refusing to overwrite existing file: {output}')
@@ -571,6 +624,7 @@ def command_matrix(args):
 
 
 def main():
+    """Point d'entrée CLI pour sweep et matrix."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
 

@@ -24,7 +24,49 @@ SOURCE_BLOCK, INF16, COUNT_MAX_MINUTES = 50, 65535, 800
 MODE_EQUIVALENT_MINUTES = 5
 
 
+# ### UTILS ###
+def points(keys, step_m):
+    """Convertit des clés de cellules en points OSRM (centres en degrés)"""
+    return [
+        {'name': f'{int(i)},{int(j)}', 'lat': lat, 'lon': lon}
+        for i, j in keys
+        for lat, lon in [osrm.cell_center(int(i), int(j), step_m)]
+    ]
+
+
+def load_access(path):
+    """Charge access.npz en convertissant les IDs de gares en str"""
+    with np.load(path) as data:
+        return {
+            'M': data['M'],
+            'V': data['V'],
+            'keys': data['keys'],
+            'station_ids': [str(value) for value in data['station_ids']]}
+
+
+def routable_cells(access):
+    """Retourne les indices des cellules ayant au moins un accès routier."""
+    origins = np.flatnonzero(np.isfinite(access['V']).any(axis=1))
+    destinations = np.flatnonzero(np.isfinite(access['M']).any(axis=0))
+    return origins, destinations
+
+
+def fingerprint(*arrays):
+    digest = hashlib.sha256()
+    for array in arrays:
+        contiguous = np.ascontiguousarray(array)
+        digest.update(str(contiguous.shape).encode('ascii'))
+        digest.update(contiguous.dtype.str.encode('ascii'))
+        digest.update(contiguous.tobytes())
+    return digest.hexdigest()
+
+
+# ### CORE ###
 def load_inputs(step):
+    """Charge les gares GTFS et les centres de cellules pour un pas en km.
+
+    Retourne aussi la liste `cells` et les clés numpy utilisées dans access.npz.
+    """
     stations = []
     with STOPS.open(encoding='utf-8-sig', newline='') as source:
         for row in csv.DictReader(source):
@@ -42,28 +84,25 @@ def load_inputs(step):
     return stations, sources, cells, keys
 
 
-def points(keys, step_m):
-    return [
-        {'name': f'{int(i)},{int(j)}', 'lat': lat, 'lon': lon}
-        for i, j in keys
-        for lat, lon in [osrm.cell_center(int(i), int(j), step_m)]
-    ]
-
-
 def road_minutes(sources, destinations, label):
+    """Retourne les durées routières en min, avec inf pour les cas invalides.
+
+    Un point snappé à plus de 5 km est inaccessible.
+    """
     errors = []
     payload = osrm.table_matrix(sources, destinations, errors, label)
     if payload is None:
         raise RuntimeError(f'{label}: {errors[-1]}')
     durations = np.asarray(payload['durations'], dtype=float)
     durations[np.isnan(durations)] = np.inf
-    durations[osrm.waypoint_snaps(payload['sources']) > 5000, :] = np.inf
+    durations[osrm.waypoint_snaps(payload['sources']) > 5000, :] = np.inf # en mètres
     durations[:, osrm.waypoint_snaps(payload['destinations']) > 5000] = np.inf
     return durations / 60
 
 
-def fill_road_matrix(matrix, sources, destinations, row_batch, column_batch,
-                     label, progress):
+def fill_road_matrix(matrix, sources, destinations, row_batch, column_batch, label, progress):
+    """Remplit une matrice par blocs et avance la barre après chaque bloc."""
+
     for row_start in range(0, len(sources), row_batch):
         row_end = min(row_start + row_batch, len(sources))
         for column_start in range(0, len(destinations), column_batch):
@@ -81,6 +120,10 @@ def fill_road_matrix(matrix, sources, destinations, row_batch, column_batch,
 
 
 def command_roads(args):
+    """Produit access.npz avec les accès gare-cellule et cellule-gare.
+
+    M est gare x cellule, V cellule x gare, durées en minutes. inf pour les accès absents.
+    """
     output = osrm.dataset_paths(args.pas)['access']
     stations, sources, cells, keys = load_inputs(args.pas)
     station_ids = np.asarray([station[0] for station in stations])
@@ -95,13 +138,10 @@ def command_roads(args):
         {'name': station_id, 'lat': lat, 'lon': lon}
         for station_id, lat, lon in stations]
 
-    table_count = (
-        math.ceil(len(station_sources) / STATION_BATCH)
-        * math.ceil(len(cells) / CELL_BATCH)
-        + math.ceil(len(sources) / REVERSE_BATCH)
-        * math.ceil(len(station_points) / len(stations)))
+    table_count = (math.ceil(len(station_sources) / STATION_BATCH) * math.ceil(len(cells) / CELL_BATCH) + math.ceil(len(sources) / REVERSE_BATCH) * math.ceil(len(station_points) / len(stations)))
     stage_label = os.environ.get('ISOCHRONE_STAGE_LABEL', 'roads')
     progress = console.progress(total=table_count, desc=stage_label, unit='table')
+
     try:
         fill_road_matrix(
             to_cells, station_sources, cells, STATION_BATCH, CELL_BATCH,
@@ -116,45 +156,17 @@ def command_roads(args):
 
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(f'{output}.tmp.npz')
-    np.savez_compressed(
-        temporary,
-        M=to_cells,
-        V=to_stations,
-        keys=keys,
-        station_ids=station_ids,
-    )
+    np.savez_compressed(temporary, M=to_cells, V=to_stations, keys=keys, station_ids=station_ids)
     os.replace(temporary, output)
     if console.DEBUG:
         print('OUTPUT', output)
         print('SECONDS_TOTAL', f'{time.perf_counter() - started:.1f}')
 
 
-def load_access(path):
-    with np.load(path) as data:
-        return {
-            'M': data['M'],
-            'V': data['V'],
-            'keys': data['keys'],
-            'station_ids': [str(value) for value in data['station_ids']]}
-
-
-def routable_cells(access):
-    origins = np.flatnonzero(np.isfinite(access['V']).any(axis=1))
-    destinations = np.flatnonzero(np.isfinite(access['M']).any(axis=0))
-    return origins, destinations
-
-
-def fingerprint(*arrays):
-    digest = hashlib.sha256()
-    for array in arrays:
-        contiguous = np.ascontiguousarray(array)
-        digest.update(str(contiguous.shape).encode('ascii'))
-        digest.update(contiguous.dtype.str.encode('ascii'))
-        digest.update(contiguous.tobytes())
-    return digest.hexdigest()
-
-
 def command_direct(args):
+    """Calcule les trajets voiture directs par blocs de sources.
+    Durées arrondies en minutes, 65535 pour inaccessible
+    """
     paths = osrm.dataset_paths(args.pas)
     work = paths['work']
     work.mkdir(parents=True, exist_ok=True)
@@ -191,6 +203,7 @@ def command_direct(args):
             'block_seconds': {}}
 
     if partial_path.exists():
+        # Reprise sur le même memmap; une progression absente repart de zéro.
         result = np.lib.format.open_memmap(partial_path, mode='r+')
     else:
         result = np.lib.format.open_memmap(
@@ -233,6 +246,7 @@ def command_direct(args):
                 )
                 finite = np.isfinite(minutes)
                 encoded = np.full(minutes.shape, INF16, dtype=np.uint16)
+                # Arrondi demi-supérieur avant conversion en minutes entières.
                 encoded[finite] = np.minimum(
                     np.floor(minutes[finite] + 0.5), INF16 - 1).astype(np.uint16)
                 result[start:end, destination_start:destination_end] = encoded
@@ -241,6 +255,7 @@ def command_direct(args):
             state['completed_blocks'] = sorted(completed)
             state['block_seconds'][str(block_number)] = (
                 time.perf_counter() - block_started)
+            # Le JSON de progression est remplacé atomiquement après le flush.
             temporary = Path(f'{progress_path}.tmp')
             temporary.write_text(
                 json.dumps(state, separators=(',', ':')) + '\n', encoding='utf-8')
@@ -262,8 +277,43 @@ def command_direct(args):
         print('SECONDS_TOTAL', f'{time.perf_counter() - started:.1f}')
 
 
+@njit(inline='always')
+def _accumulate_station(
+        car_minutes, train_minutes, car_at_station, train_at_station,
+        end_station):
+    if train_minutes > 0:
+        candidate = car_minutes + train_minutes + BOARDING_BUFFER_MINUTES
+        train_at_station[end_station] = min(
+            train_at_station[end_station], candidate)
+    else:
+        candidate = car_minutes + train_minutes
+        car_at_station[end_station] = min(
+            car_at_station[end_station], candidate)
+
+
+@njit(inline='always')
+def _accumulate_destination(
+        car_minutes, car_station_minutes, train_station_minutes,
+        car_at_destination, train_at_destination, destination):
+    if not math.isfinite(car_minutes):
+        return
+    if math.isfinite(car_station_minutes):
+        car_at_destination[destination] = min(
+            car_at_destination[destination],
+            car_station_minutes + car_minutes)
+    if math.isfinite(train_station_minutes):
+        train_at_destination[destination] = min(
+            train_at_destination[destination],
+            train_station_minutes + car_minutes)
+
+
 @njit(parallel=True)
-def minplus_block(to_stations, transit, to_cells, direct, output, modes): # 0 = voiture, 1=train, 2=écart voiture/train inférieur à 5min
+def minplus_block(to_stations, transit, to_cells, direct, output, modes):
+    """Combine accès voiture, train et trajets directs pour chaque origine.
+
+    `modes` est 0 pour voiture, 1 pour train et 2 quand l'écart voiture/train
+    est strictement inférieur à 5 min.
+    """
     origin_count, station_count = to_stations.shape
     destination_count = to_cells.shape[1]
     for origin_index in prange(origin_count):
@@ -275,17 +325,11 @@ def minplus_block(to_stations, transit, to_cells, direct, output, modes): # 0 = 
                 continue
             for end_station in range(station_count):
                 train_minutes = transit[start_station, end_station]
-                if math.isfinite(train_minutes):
-                    if train_minutes > 0:
-                        candidate = (
-                            car_minutes + train_minutes
-                            + BOARDING_BUFFER_MINUTES)
-                        if candidate < train_at_station[end_station]:
-                            train_at_station[end_station] = candidate
-                    else:
-                        candidate = car_minutes + train_minutes
-                        if candidate < car_at_station[end_station]:
-                            car_at_station[end_station] = candidate
+                if not math.isfinite(train_minutes):
+                    continue
+                _accumulate_station(
+                    car_minutes, train_minutes, car_at_station,
+                    train_at_station, end_station)
         car_at_destination = np.full(
             destination_count, np.inf, dtype=np.float64)
         train_at_destination = np.full(
@@ -295,15 +339,9 @@ def minplus_block(to_stations, transit, to_cells, direct, output, modes): # 0 = 
             train_station_minutes = train_at_station[end_station]
             for destination in range(destination_count):
                 car_minutes = to_cells[end_station, destination]
-                if math.isfinite(car_minutes):
-                    if math.isfinite(car_station_minutes):
-                        candidate = car_station_minutes + car_minutes
-                        if candidate < car_at_destination[destination]:
-                            car_at_destination[destination] = candidate
-                    if math.isfinite(train_station_minutes):
-                        candidate = train_station_minutes + car_minutes
-                        if candidate < train_at_destination[destination]:
-                            train_at_destination[destination] = candidate
+                _accumulate_destination(
+                    car_minutes, car_station_minutes, train_station_minutes,
+                    car_at_destination, train_at_destination, destination)
         for destination in range(destination_count):
             car_minutes = min(
                 direct[origin_index, destination],
@@ -315,12 +353,12 @@ def minplus_block(to_stations, transit, to_cells, direct, output, modes): # 0 = 
                 continue
             if math.isfinite(car_minutes):
                 car_minutes = min(
-                    int(math.floor(car_minutes + 0.5)), INF16 - 1)
+                    math.floor(car_minutes + 0.5), INF16 - 1)
             else:
                 car_minutes = math.inf
             if math.isfinite(train_minutes):
                 train_minutes = min(
-                    int(math.floor(train_minutes + 0.5)), INF16 - 1)
+                    math.floor(train_minutes + 0.5), INF16 - 1)
             else:
                 train_minutes = math.inf
             output[origin_index, destination] = min(
@@ -338,6 +376,7 @@ def minplus_block(to_stations, transit, to_cells, direct, output, modes): # 0 = 
 
 
 def count_destinations(matrix):
+    """Compte par origine les destinations sous chaque seuil 0..800 min."""
     count = np.zeros(
         (matrix.shape[0], COUNT_MAX_MINUTES + 1), dtype=np.uint16)
     for start in range(0, matrix.shape[0], CELL_BATCH):
@@ -358,6 +397,11 @@ def count_destinations(matrix):
 
 
 def command_full(args):
+    """Produit full.npy, full_modes.npy et index.npz.
+
+    Les matrices finales sont écrites en temporaires puis promues ensemble après
+    calcul complet des blocs et du compteur cumulé.
+    """
     paths = osrm.dataset_paths(args.pas)
     access = load_access(paths['access'])
     transit_path = paths['transit']
@@ -372,7 +416,6 @@ def command_full(args):
         raise ValueError('Les gares de transit.npz et access.npz diffèrent')
     origins, destinations = routable_cells(access)
     origin_keys = access['keys'][origins]
-    destination_keys = access['keys'][destinations]
     to_stations = np.ascontiguousarray(access['V'][origins])
     to_cells = np.ascontiguousarray(access['M'][:, destinations])
     direct = np.load(direct_path, mmap_mode='r')
@@ -440,6 +483,7 @@ def command_full(args):
 
 
 def main():
+    """Point d'entrée CLI pour les étapes roads, direct et full."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
 

@@ -18,6 +18,7 @@ from general import osrm
 CAR_URL = os.environ.get('OSRM_CAR_URL', 'http://127.0.0.1:5012')
 
 
+# ### UTILS ###
 def start_spinner(message):
     stop = Event()
 
@@ -47,6 +48,7 @@ def stop_spinner(spinner):
 
 
 def parse_coord(value):
+    """Parse LAT,LON et vérifie les bornes géographiques."""
     try: lat, lon = map(float, value.split(','))
     except ValueError:
         raise argparse.ArgumentTypeError('expected coordinates: LAT,LON') from None
@@ -56,7 +58,14 @@ def parse_coord(value):
     return lat, lon
 
 
+# ### CORE ###
 def run_script(script_name, arguments, env, spinner=None, ready_path=None):
+    """Lance un script enfant et relaie son code de sortie.
+
+    `ready_path` sert de marker pour arrêter la spinner quand la barre de
+    progression enfant est prête. SIGINT/SIGTERM sont remontés comme
+    KeyboardInterrupt.
+    """
     script_path = SCRIPTS / script_name
 
     if not script_path.is_file(): raise FileNotFoundError(f'Script introuvable: {script_path}')
@@ -95,6 +104,11 @@ def run_script(script_name, arguments, env, spinner=None, ready_path=None):
 
 
 def main():
+    """Orchestre accès aux gares, sweep train et grille fine individuelle.
+
+    Démarre et arrête OSRM autour des étapes, nettoie les intermédiaires après
+    une interruption et écrit la carte finale.
+    """
     parser = argparse.ArgumentParser(description='Builds local isochrones')
     parser.add_argument('--nom', required=True, help='Name of the output file, found in maps/output')
     parser.add_argument('--coord', type=parse_coord, metavar='LAT,LON', required=True, help='Coordinates of the starting point, in latitude then longitude, format 48.856614,2.352222 (no space, using commas and points as in this example)')

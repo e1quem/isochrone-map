@@ -26,10 +26,15 @@ FIGURES = ROOT / 'data' / 'figures'
 
 
 def validate_inputs(step, paths):
+    """Valide le pas et les entrées GTFS, prépare les dossiers de sortie.
+
+    Le pas (km) est min 5 en raison de la méthode de calcul.
+    Le multiple de 200 correspond à la résolution min de la grille INSEE.
+    """
     if not math.isfinite(step) or step <= 0:
         raise ValueError('Le pas doit être un nombre fini strictement positif')
     if step < 5:
-        raise ValueError('Le pas doit être au moins 5 km') # otherwise computation becomes impossible given current method
+        raise ValueError('Le pas doit être au moins 5 km')
     step_m = round(step * 1000)
     if abs(step * 1000 - step_m) > 1e-6 or step_m % 200:
         raise ValueError('Le pas doit être un multiple entier de 200 m')
@@ -60,7 +65,6 @@ def start_spinner(message):
     thread.start()
     return stop, thread
 
-
 def stop_spinner(spinner):
     if spinner is None:
         return
@@ -72,7 +76,8 @@ def stop_spinner(spinner):
 
 
 def run_stage(label, arguments, env, stage_label=None, wait_for=None):
-    started = time.perf_counter()
+    """Exécute une étape enfant (/individual).
+    """
     command = [sys.executable, '-u', *map(str, arguments)]
     child_env = env.copy()
     if stage_label:
@@ -90,7 +95,7 @@ def run_stage(label, arguments, env, stage_label=None, wait_for=None):
                 if not line:
                     continue
                 if line == wait_for:
-                    stop_spinner(spinner)
+                    stop_spinner(spinner) # gestion visuelle du spinner
                     spinner = None
                 elif spinner is not None:
                     stop_spinner(spinner)
@@ -104,7 +109,6 @@ def run_stage(label, arguments, env, stage_label=None, wait_for=None):
         return
     # child stages print their own progress
     subprocess.run(command, cwd=ROOT, env=child_env, check=True)
-    #print(f'{stage_label or label} terminé en {time.perf_counter() - started:.1f}s', flush=True)
 
 
 def ensure_osrm(process, url, base, log_path):
@@ -119,6 +123,9 @@ def routing_base(explicit):
 
 
 def run_osrm_stage(label, arguments, env, process, url, base, log_path, stage_label=None):
+    """Exécute une étape OSRM et retente une fois après un redémarrage.
+    Fondée sur les checkpoints
+    """
     process = ensure_osrm(process, url, base, log_path)
     try:
         run_stage(label, arguments, env, stage_label)
@@ -132,7 +139,17 @@ def run_osrm_stage(label, arguments, env, process, url, base, log_path, stage_la
     return process
 
 
+def run_osrm_build_stage(
+        stage, pas, env, process, url, base, log_path, stage_label):
+    """Exécute une étape roads/direct de buildDataset avec OSRM."""
+    return run_osrm_stage(
+        stage, [GENERAL / 'buildDataset.py', stage, '--pas', pas],
+        env, process, url, base, log_path, stage_label)
+
+
 def validate_dataset(step, paths):
+    """Valide les dimensions, types et identifiants des matrices finales
+    """
     required = [
         paths['access'], paths['transit'], paths['full'], paths['modes'],
         paths['index']]
@@ -154,6 +171,7 @@ def validate_dataset(step, paths):
     full = np.load(paths['full'], mmap_mode='r')
     modes = np.load(paths['modes'], mmap_mode='r')
 
+    # conditions
     if train_ids != station_ids:
         raise ValueError('Les identifiants de gares de transit et access diffèrent')
     if train.shape != (len(station_ids), len(station_ids)):
@@ -196,7 +214,8 @@ def validate_dataset(step, paths):
 
 
 def write_manifest(step, paths, summary):
-    # cheap file sizes help inspect the dataset without rereading it
+    """Écrit le manifeste"""
+    # Vérification des fichiers sans relecture via leur taille
     files = {
         str(path.relative_to(paths['dataset'])): {'bytes': path.stat().st_size}
         for path in (paths['transit'], paths['access'], paths['index'], paths['full'], paths['modes'])
@@ -215,7 +234,7 @@ def write_manifest(step, paths, summary):
         },
         'routing': {
             'duration_unit': 'minutes',
-            'inaccessible_value': 65535, # error value
+            'inaccessible_value': 65535,  # Code pour une erreur
             'direct_included': True,
             'boarding_buffer_minutes': BOARDING_BUFFER_MINUTES,
             'mode_values': {'car_only': 0, 'train': 1, 'equivalent': 2},
@@ -233,6 +252,10 @@ def write_manifest(step, paths, summary):
 
 
 def station_coordinates(station_ids, station_info):
+    """Projection selon le grid INSEE (EPSG:3035)
+
+    Retourne les identifiants conservés et leurs coordonnées XY en mètres.
+    """
     rows = []
     for station_id in station_ids:
         row = station_info.get(station_id)
@@ -252,6 +275,10 @@ def station_coordinates(station_ids, station_info):
 
 
 def france_boundary():
+    """Construit le contour métropolitain à partir des départements GeoJSON.
+
+    Actuellement, exclusion de la Corse et des DOM-TOM.
+    """
     path = ROOT / 'maps' / 'contents' / 'departements.geojson'
     with path.open(encoding='utf-8') as source:
         features = json.load(source)['features']
@@ -283,6 +310,10 @@ def france_boundary():
 
 
 def direct_edge_averages(station_ids, stop_station, days):
+    """Calcule la durée moyenne des liaisons GTFS directes, en minutes.
+
+    Liaisons dédupliquées par paire de gares. Seuls les tronçons de type 2 avec une durée positive sont retenus.
+    """
     station_index = {station_id: index for index, station_id in enumerate(station_ids)}
     averages = defaultdict(lambda: [0.0, 0])
     for _date, trips, _departures in days:
@@ -308,6 +339,7 @@ def direct_edge_averages(station_ids, stop_station, days):
 
 
 def draw_graph(path, positions, edges, boundary):
+    """Illustration : réseau de gares"""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -328,16 +360,19 @@ def draw_graph(path, positions, edges, boundary):
     axes.set_aspect('equal', adjustable='box')
     axes.autoscale()
     axes.axis('off')
+
     figure.subplots_adjust(left=0, right=1, bottom=0, top=1)
     temporary = path.with_name(f'{path.stem}.tmp.png')
     figure.savefig(
         temporary, format='png', dpi=250, facecolor='white',
         bbox_inches='tight', pad_inches=0)
+
     plt.close(figure)
     os.replace(temporary, path)
 
 
 def generate_station_figure(transit_path):
+    """Génère Fig3 seulement si elle est absente."""
     path = FIGURES / 'Fig3.png'
     if path.is_file():
         return
@@ -355,20 +390,23 @@ def generate_station_figure(transit_path):
 
 
 def cleanup_work(paths):
+    """Supprime les fichiers temp"""
     for name in ('direct.npy', 'direct.progress', 'direct.partial.npy', 'osrm.log'):
         (paths['work'] / name).unlink(missing_ok=True)
 
 
 def dataset_format_version(paths):
+    """Retourne la version du manifeste existant, ou None"""
     try:
-        return json.loads(
-            paths['manifest'].read_text(encoding='utf-8')
-        ).get('format_version')
+        return json.loads(paths['manifest'].read_text(encoding='utf-8')).get('format_version')
+
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return None
 
 
 def pending_stages(paths):
+    """Liste les étapes absentes ou incompatibles dans leur ordre d'exécution.
+    """
     stages = []
     if not paths['transit'].is_file():
         stages.append('transit')
@@ -387,6 +425,8 @@ def pending_stages(paths):
 
 
 def main():
+    """Construit le jeu national, le valide, puis démarre le serveur si --serve
+    """
     parser = argparse.ArgumentParser(description='Builds and starts national isochrones')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('pas', type=float, help='Granularity, minimum and default is 5')
@@ -425,23 +465,14 @@ def main():
                 run_stage('transit', [
                     GENERAL / 'trainTransit.py', 'matrix', '--output', paths['transit'],
                 ], env, stage_labels['transit'])
-            if 'roads' in stages:
-                osrm_base = routing_base(args.osrm_base)
-                osrm_process = run_osrm_stage(
-                    'roads', [
-                        GENERAL / 'buildDataset.py', 'roads',
-                        '--pas', args.pas,
-                    ], env, osrm_process, env['OSRM_URL'], osrm_base, osrm_log,
-                    stage_labels['roads'])
-            if 'direct' in stages:
+            for stage in ('roads', 'direct'):
+                if stage not in stages:
+                    continue
                 if osrm_base is None:
                     osrm_base = routing_base(args.osrm_base)
-                osrm_process = run_osrm_stage(
-                    'direct', [
-                        GENERAL / 'buildDataset.py', 'direct',
-                        '--pas', args.pas,
-                    ], env, osrm_process, env['OSRM_URL'], osrm_base, osrm_log,
-                    stage_labels['direct'])
+                osrm_process = run_osrm_build_stage(
+                    stage, args.pas, env, osrm_process, env['OSRM_URL'],
+                    osrm_base, osrm_log, stage_labels[stage])
             if 'full' in stages:
                 run_stage('full', [
                     GENERAL / 'buildDataset.py', 'full',

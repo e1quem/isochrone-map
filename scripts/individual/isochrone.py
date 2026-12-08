@@ -1,4 +1,5 @@
 from concurrent.futures import (ThreadPoolExecutor, as_completed)
+from contextlib import suppress
 from html import escape
 import numpy as np
 import argparse
@@ -24,9 +25,12 @@ TEMP_DIR = os.path.join(ROOT, 'data', 'temp')
 BUDGET_MINUTES, GRID_SPACING_KM, GRID_STEP_M, COARSE_SPACING_KM, CAR_ACCESS = None, None, None, None, None
 ACCESS_KEYS, STATION_ACCESS_ROWS, STOP_TO_STATION = None, {}, {}
 CAR_URL = os.environ.get('OSRM_CAR_URL', osrm.URL)
+# Bits d'accès: 1 voiture, 2 piéton; 4 = accès déjà effectué vers une gare.
 MODE_BITS = {'voiture': 1, 'pied': 2}
-MODE_CODES = {1: 0, 2: 1, 5: 2, 6: 3, 7: 4, 3: 5} # Code pour les différentes combinaisons multimodales possibles
+# Masque vers code affiché; l'ordre suit MODE_LABELS.
+MODE_CODES = {1: 0, 2: 1, 5: 2, 6: 3, 7: 4, 3: 5}
 MODE_LABELS = ('Voiture', 'Piéton (estimation)', 'Voiture & Train', 'Piéton & Train (estimation)', 'Piéton & Voiture & Train (estimation)', 'Voiture & Piéton (estimation)')
+# Ordre de priorité utilisé pour trancher les égalités de temps.
 MODE_TIE_MASKS = (2, 6, 7, 3, 5, 1)
 MODE_RANK_BY_MASK = np.full(256, 255, dtype=np.uint8)
 MODE_RANK_BY_CODE = np.full(len(MODE_LABELS), 255, dtype=np.uint8)
@@ -36,7 +40,9 @@ for _rank, _mask in enumerate(MODE_TIE_MASKS):
     MODE_RANK_BY_CODE[MODE_CODES[_mask]] = _rank
 
 
+# ### UTILS ###
 def paths(name, budget, step):
+    """Chemins des entrées, sorties et checkpoint d'une grille individuelle."""
     suffix = f'{budget_tag(budget)}_{step:g}km'
     train_path = os.path.join(
         TEMP_DIR, f'resultat_voiture_transports_{name}_{budget_tag(budget)}_20270111-20270117.csv')
@@ -54,7 +60,54 @@ def paths(name, budget, step):
     }
 
 
+def remaining_seconds(source):
+    """Temps restant du budget après l'accès à la gare."""
+    return BUDGET_MINUTES * 60 - source['seconds']
+
+
+def source_key(source):
+    """Clé stable utilisée pour détecter un changement des sources."""
+    return (
+        f'{source["name"]}|{source["lat"]:.7f}|{source["lon"]:.7f}|'
+        f'{source["seconds"]:.6f}|{source.get("access_mode", "")}')
+
+
+def source_path_mask(source):
+    """Masque du chemin d'accès: 0 pour l'origine, sinon 4 + voiture/piéton."""
+    return 0 if source.get('is_origin') else 4 | MODE_BITS.get(source.get('access_mode'), 0)
+
+
+def with_halo(keys):
+    """Ajoute une bordure d'une cellule autour des clés atteintes."""
+    return {(i + di, j + dj)
+        for i, j in keys
+        for di in (-1, 0, 1)
+        for dj in (-1, 0, 1)}
+
+
+# ### CORE ###
+def _candidate_wins(
+        total, new_rank, old, old_mode=None, rank_by_code=False):
+    """Temps plus court, puis rang inférieur pour les égalités.
+
+    Sans `rank_by_code`, `old` est `(temps, masque)` et le rang vient du masque.
+    """
+    if old is None:
+        return True
+    if total != old[0]:
+        return total < old[0]
+    old_rank = (
+        MODE_RANK_BY_CODE[old_mode]
+        if rank_by_code else MODE_RANK_BY_MASK[old[1]])
+    return new_rank < old_rank
+
+
 def read_sources(input_path, name, lat, lon):
+    """Charge les gares train et garde la meilleure ligne par gare parente.
+
+    Ajoute l'origine comme source à temps nul. Les lignes CSV invalides sont
+    ignorées, sauf un mode d'accès absent ou inconnu qui lève une erreur.
+    """
     grouped = {}
 
     with open(input_path, encoding='utf-8-sig', newline='') as source_file:
@@ -84,6 +137,7 @@ def read_sources(input_path, name, lat, lon):
 
 
 def validate_train_input(output_paths, name, lat, lon, budget):
+    """Vérifie que le CSV train et ses métadonnées correspondent à l'origine."""
     input_path = output_paths['input']
     metadata_path = output_paths['input_metadata']
     if not os.path.isfile(input_path):
@@ -105,11 +159,8 @@ def validate_train_input(output_paths, name, lat, lon, budget):
         raise ValueError(f'L’origine du CSV trains ne correspond pas à celle demandée: {input_path}')
 
 
-def remaining_seconds(source):
-    return BUDGET_MINUTES * 60 - source['seconds']
-
-
 def iter_circle_points(source, step_m, speed_kmh):
+    """Yield les cellules dans le rayon accessible à vol d'oiseau."""
     remaining = remaining_seconds(source)
 
     if remaining <= 0:
@@ -132,24 +183,8 @@ def iter_circle_points(source, step_m, speed_kmh):
         yield (i, j), *osrm.cell_center(i, j, step_m)
 
 
-def source_key(source):
-    return (
-        f'{source["name"]}|{source["lat"]:.7f}|{source["lon"]:.7f}|'
-        f'{source["seconds"]:.6f}|{source.get("access_mode", "")}')
-
-
-def source_path_mask(source):
-    return 0 if source.get('is_origin') else 4 | MODE_BITS.get(source.get('access_mode'), 0)
-
-
-def with_halo(keys):
-    return {(i + di, j + dj)
-        for i, j in keys
-        for di in (-1, 0, 1)
-        for dj in (-1, 0, 1)}
-
-
 def source_blocks(sources):
+    """Découpe les sources actives en blocs ordonnés de 300."""
     active = sorted(
         (source for source in sources if remaining_seconds(source) > 0),
         key=lambda source: source['seconds'])
@@ -158,6 +193,7 @@ def source_blocks(sources):
 
 
 def build_destinations(sources, step_m, speed_kmh):
+    """Construit les destinations atteignables par une passe grossière."""
     destinations = {}
 
     for source in sources:
@@ -169,6 +205,7 @@ def build_destinations(sources, step_m, speed_kmh):
 
 
 def fine_destinations(coarse_keys, coarse_step_m):
+    """Développe les cellules grossières atteintes sur la grille fine."""
     if not coarse_keys: return []
     rows, cols = zip(*coarse_keys)
     x0, x1 = min(rows) * coarse_step_m, (max(rows) + 1) * coarse_step_m
@@ -193,6 +230,10 @@ def fine_destinations(coarse_keys, coarse_step_m):
 
 
 def origin_coarse_keys(source, errors):
+    """Calcule les cellules grossières accessibles en voiture depuis l'origine.
+
+    Ajoute une marge pour le snap et le pas grossier; retourne aussi le halo.
+    """
     coarse = build_destinations(
         [source], round(ACCESS_SPACING_KM * 1000), MAX_CAR_KMH)
     keys = sorted(coarse)
@@ -223,6 +264,7 @@ def origin_coarse_keys(source, errors):
 
 
 def access_coarse_keys(source):
+    """Lit l'accès voiture national 5 km pour une gare donnée."""
     row = STATION_ACCESS_ROWS.get(source.get('stop_id'))
     if row is None: return None
     remaining_minutes = (BUDGET_MINUTES * 60 - source['seconds']) / 60
@@ -236,6 +278,10 @@ def access_coarse_keys(source):
 
 
 def relevant_source_indices(sources, destinations, speed_kmh, snap_limit_m):
+    """Préfiltre les sources capables d'atteindre au moins une destination.
+
+    Le filtre utilise une borne en ligne droite, avec marge de snap et de maille.
+    """
     if not sources or not destinations: return []
 
     source_lat = np.radians([source['lat'] for source in sources])[:, None]
@@ -258,16 +304,21 @@ def relevant_source_indices(sources, destinations, speed_kmh, snap_limit_m):
 
 
 def query_tasks(mode, sources, destinations, snap_limit_m, url, speed_kmh):
+    """Prépare les requêtes OSRM en tuiles et paquets sous la limite table.
+
+    Les destinations sont tuilées par 0.1°. Chaque paquet reste sous 9000
+    coordonnées pour laisser une marge sous la limite OSRM.
+    """
     base = np.array([source['seconds'] for source in sources])
     tiles = {}
     packet_number = 0
 
-    if len(sources) < 8: # 8 source filter min sources
+    if len(sources) < 8:
         tiles[None] = list(range(len(destinations)))
 
     else:
         for index, (_key, lat, lon) in enumerate(destinations):
-            tile = (math.floor(lat / 0.1), # 0.1 is source tiles degrees
+            tile = (math.floor(lat / 0.1),
                 math.floor(lon / 0.1),)
             tiles.setdefault(tile, []).append(index)
 
@@ -282,7 +333,7 @@ def query_tasks(mode, sources, destinations, snap_limit_m, url, speed_kmh):
         tile_sources = [sources[index] for index in relevant]
         tile_base = base[relevant]
 
-        for source_offset in range(0, len(tile_sources), 1000): # 1000 is source batch size
+        for source_offset in range(0, len(tile_sources), 1000):
             batch_sources = tile_sources[source_offset:source_offset + 1000]
             batch_base = tile_base[source_offset:source_offset + 1000]
             capacity = 9000 - len(batch_sources)
@@ -299,6 +350,7 @@ def query_tasks(mode, sources, destinations, snap_limit_m, url, speed_kmh):
 
 
 def run_query(task, block_number, snap_limit_m):
+    """Exécute un paquet OSRM et fusionne les temps par priorité de mode."""
     errors, started = [], time.perf_counter()
 
     matrix = osrm.table_matrix(
@@ -347,6 +399,7 @@ def run_query(task, block_number, snap_limit_m):
 
 
 def query_results(tasks, block_number, snap_limit_m, workers):
+    """Exécute les requêtes en série ou dans un ThreadPool."""
 
     if workers == 1:
         for task in tasks:
@@ -363,6 +416,7 @@ def query_results(tasks, block_number, snap_limit_m, workers):
 
 
 def new_mode_state(fine):
+    """État initial pour les destinations fines d'un mode."""
     return {
         'fine': fine, 'best': np.full(len(fine), np.inf),
         'masks': np.full(len(fine), 255, dtype=np.uint8),
@@ -370,6 +424,7 @@ def new_mode_state(fine):
 
 
 def run_task_batch(tasks, mode_states, block_number, snap_limit_m, workers, progress):
+    """Consomme les réponses OSRM et met à jour les états de mode."""
 
     for task, totals, masks, packet, errors in query_results(tasks, block_number, snap_limit_m, workers):
         state = mode_states[task['mode']]
@@ -399,6 +454,7 @@ def run_task_batch(tasks, mode_states, block_number, snap_limit_m, workers, prog
 
 
 def merge_state_results(result, state):
+    """Fusionne les meilleurs temps d'un mode dans le résultat du bloc."""
     result['packets'].extend(state['packets'])
     result['errors'].extend(state['errors'])
     result['complete'] &= state['complete']
@@ -407,23 +463,24 @@ def merge_state_results(result, state):
         grid_key, point_lat, point_lon = state['fine'][d]
         key = f'{grid_key[0]},{grid_key[1]}'
         total = float(state['best'][d])
-        mode = MODE_CODES.get(int(state['masks'][d]))
+        mask = int(state['masks'][d])
+        mode = MODE_CODES.get(mask)
 
         if mode is None:continue
 
         old = result['best'].get(key)
         old_mode = result['modes'].get(key)
-        if (old is None
-            or total < old[0]
-            or (
-                total == old[0]
-                and MODE_RANK_BY_MASK[state['masks'][d]]
-                < MODE_RANK_BY_CODE[old_mode])):
+        if _candidate_wins(
+                total, MODE_RANK_BY_MASK[mask], old, old_mode, True):
             result['best'][key] = (total, point_lat, point_lon)
             result['modes'][key] = mode
 
 
 def car_boundary_sources(state):
+    """Cellules routières atteintes ayant au moins un voisin non atteint.
+
+    Ces cellules servent de départs à l'estimation piétonne.
+    """
     reached = {state['fine'][d][0] for d in np.flatnonzero(state['best'] <= BUDGET_MINUTES * 60)}
     sources = []
 
@@ -444,8 +501,14 @@ def car_boundary_sources(state):
     return sources
 
 
-# shortcut: grid walking at 3 km/h ignores barriers; add foot routing for operational accuracy.
+# shortcut: marche sur grille à 3 km/h, sans barrières; passer à un routage
+# piéton si l'accessibilité opérationnelle doit être exacte.
 def estimate_walk(result, sources):
+    """Dijkstra 8-voisins sur la grille fine à la vitesse piétonne.
+
+    Met à jour `result['best']` et `result['modes']`, puis retourne le nombre
+    de cellules explorées.
+    """
     step_seconds = GRID_SPACING_KM / osrm.WALK_KMH * 3600
     diagonal_seconds = step_seconds * math.sqrt(2)
     neighbors = (
@@ -467,11 +530,7 @@ def estimate_walk(result, sources):
             continue
         mask = source['path_mask'] | MODE_BITS['pied']
         old = best.get(key)
-        if (old is None
-            or source['seconds'] < old[0]
-            or (
-                source['seconds'] == old[0]
-                and MODE_RANK_BY_MASK[mask] < MODE_RANK_BY_MASK[old[1]])):
+        if _candidate_wins(source['seconds'], MODE_RANK_BY_MASK[mask], old):
             best[key] = (source['seconds'], mask)
             heapq.heappush(
                 heap, (source['seconds'], key[0], key[1], mask))
@@ -491,12 +550,7 @@ def estimate_walk(result, sources):
             if candidate > budget:continue
             key = (ni, nj)
             old = best.get(key)
-            if (old is None
-                or candidate < old[0]
-                or (
-                    candidate == old[0]
-                    and MODE_RANK_BY_MASK[mask]
-                    < MODE_RANK_BY_MASK[old[1]])):
+            if _candidate_wins(candidate, MODE_RANK_BY_MASK[mask], old):
                 best[key] = (candidate, mask)
                 heapq.heappush(heap, (candidate, ni, nj, mask))
 
@@ -508,11 +562,8 @@ def estimate_walk(result, sources):
         points = (total, *osrm.cell_center(i, j, GRID_STEP_M))
         old = result['best'].get(key)
         old_mode = result['modes'].get(key)
-        if (old is None
-            or total < old[0]
-            or (
-                total == old[0]
-                and MODE_RANK_BY_MASK[mask] < MODE_RANK_BY_CODE[old_mode])):
+        if _candidate_wins(
+                total, MODE_RANK_BY_MASK[mask], old, old_mode, True):
             result['best'][key] = points
             result['modes'][key] = mode
 
@@ -520,6 +571,11 @@ def estimate_walk(result, sources):
 
 
 def process_block(block_number, sources, workers):
+    """Calcule un bloc de sources: accès voiture, train et contour piéton.
+
+    Les sources trop loin d'une route sont exclues du calcul voiture. Le
+    résultat garde les meilleurs temps et les erreurs pour le checkpoint.
+    """
     started = time.perf_counter()
     result = {
         'number': block_number, 'source_count': len(sources), 'destinations': 0,
@@ -555,6 +611,7 @@ def process_block(block_number, sources, workers):
                 fine_map.update(build_destinations(
                     [source], GRID_STEP_M, MAX_CAR_KMH))
             else:
+                # Passe grossière 5 km, puis raffinement autour des cellules.
                 coarse.update(reached)
                 for point in fine_destinations(
                         reached, round(ACCESS_SPACING_KM * 1000)):
@@ -596,6 +653,7 @@ def process_block(block_number, sources, workers):
 
 
 def load_checkpoint(path, signature):
+    """Charge un checkpoint compatible, sinon retourne un état vierge."""
     if not os.path.exists(path):
         return {
             'signature': signature, 'statuses': {}, 'best': {},
@@ -616,6 +674,7 @@ def load_checkpoint(path, signature):
 
 
 def save_checkpoint(path, state):
+    """Écrit le checkpoint via un fichier temporaire."""
     temporary = path + '.tmp'
     with open(temporary, 'w', encoding='utf-8') as checkpoint_file:
         json.dump(state, checkpoint_file, ensure_ascii=False, separators=(',', ':'))
@@ -623,19 +682,23 @@ def save_checkpoint(path, state):
 
 
 def merge_best(best, modes, local, local_modes):
+    """Fusionne deux résultats en conservant le temps puis la priorité de mode."""
     for key, candidate in local.items():
         old = best.get(key)
+        old_mode = modes.get(key)
         mode = local_modes[key]
-        if (old is None
-            or candidate[0] < old[0]
-            or (
-                candidate[0] == old[0]
-                and MODE_RANK_BY_CODE[mode] < MODE_RANK_BY_CODE[modes[key]])):
+        if _candidate_wins(
+                candidate[0], MODE_RANK_BY_CODE[mode], old, old_mode, True):
             best[key] = candidate
             modes[key] = mode
 
 
 def raster_payload(best, modes, lat, lon):
+    """Sérialise la grille pour la carte HTML.
+
+    Les temps sont uint16 little-endian, 65535 pour inaccessible; les modes
+    utilisent 255 pour absent. Les tableaux sont encodés en base64.
+    """
     if not best:
         center_i, center_j = osrm.cell_index(lat, lon, GRID_STEP_M)
         times = np.full(1, 65535, dtype='<u2')
@@ -664,6 +727,7 @@ def raster_payload(best, modes, lat, lon):
     times = np.full(width * height, 65535, dtype='<u2')
     mode_values = np.full(width * height, 255, dtype=np.uint8)
     for (i, j), (total, _point_lat, _point_lon) in best.items():
+        # L'axe i décroît vers le bas du raster HTML.
         index = (i_max - i) * width + j - j_min
         times[index] = min(65534, max(0, round(total)))
         mode_values[index] = modes.get((i, j), 255)
@@ -702,6 +766,11 @@ def raster_payload(best, modes, lat, lon):
 
 
 def write_outputs(best, modes, output_paths, name, lat, lon):
+    """Écrit le CSV et le HTML individuels.
+
+    Les clés de checkpoint sont des chaînes `i,j`; elles sont reparsées avant
+    le raster. CSV et HTML sont remplacés seulement après écriture complète.
+    """
     parse_key = lambda key: (tuple(map(int, key.split(','))) if isinstance(key, str) else key)
     best = {parse_key(key): value for key, value in best.items()}
     modes = {parse_key(key): value for key, value in modes.items()}
@@ -756,7 +825,7 @@ def write_outputs(best, modes, output_paths, name, lat, lon):
 
 
 def cleanup_temporary_files(output_paths, quiet=False):
-    """Remove only files created by this budget/origin run after the map exists."""
+    """Supprime les fichiers temporaires de cette origine et ce budget."""
     temporary_paths = (
         output_paths['stations'], output_paths['stations_metadata'],
         output_paths['input'], output_paths['input_metadata'],
@@ -770,22 +839,23 @@ def cleanup_temporary_files(output_paths, quiet=False):
         output_paths['html'] + '.tmp',
     )
     for path in filter(None, temporary_paths):
-        try:
+        with suppress(FileNotFoundError):
             os.remove(path)
             if not quiet:
                 console.debug('TEMP_REMOVED', path)
-        except FileNotFoundError:
-            pass
-    try:
+    # Le dossier peut rester non vide si une autre exécution utilise TEMP_DIR.
+    with suppress(OSError):
         os.rmdir(TEMP_DIR)
         if not quiet:
             console.debug('TEMP_DIRECTORY_REMOVED', TEMP_DIR)
-    except OSError:
-        # Keep a nonempty temp directory; it may contain another run's files.
-        pass
 
 
 def run_full(blocks, args, output_paths):
+    """Traite les blocs, reprend les incomplets et écrit la carte finale.
+
+    Le checkpoint contient les sources, les paramètres de grille et le statut
+    de chaque bloc. Une seconde passe reprend seulement les blocs incomplets.
+    """
     block_sources = {str(i): [source_key(source) for source in block] for i, block in enumerate(blocks, 1)}
 
     signature = {
@@ -800,6 +870,7 @@ def run_full(blocks, args, output_paths):
     pending = [i for i in range(1, len(blocks) + 1) if state['statuses'].get(str(i)) != 'complete']
     errors = list(state['errors'])
     started = time.perf_counter()
+    # Plusieurs blocs parallèles gardent une requête interne par bloc.
     query_workers = args.workers if len(blocks) == 1 else 1
 
     with ThreadPoolExecutor(max_workers=args.workers) as executor:
@@ -846,6 +917,7 @@ def run_full(blocks, args, output_paths):
                 f'status={state["statuses"][key]}')
             for message in result['errors']:
                 print('ERREUR', message, flush=True)
+            # Les blocs réussis restent acquis si un autre bloc échoue.
             save_checkpoint(output_paths['checkpoint'], state)
 
     write_outputs(
@@ -866,6 +938,11 @@ def run_full(blocks, args, output_paths):
 
 
 def main():
+    """Point d'entrée CLI de la grille individuelle.
+
+    Configure les globals de grille et de budget, valide les entrées, puis
+    lance la génération et la reprise par blocs.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument('--nom', required=True)
     parser.add_argument('--lat', required=True, type=float)
@@ -880,9 +957,7 @@ def main():
         parser.error('--budget doit être un entier strictement positif')
     if not math.isfinite(args.pas) or args.pas <= 0:
         parser.error('--pas doit être un nombre fini strictement positif')
-    global BUDGET_MINUTES, GRID_SPACING_KM, GRID_STEP_M
-    global COARSE_SPACING_KM
-    global CAR_ACCESS, ACCESS_KEYS, STATION_ACCESS_ROWS, STOP_TO_STATION
+    global BUDGET_MINUTES, GRID_SPACING_KM, GRID_STEP_M, COARSE_SPACING_KM, CAR_ACCESS, ACCESS_KEYS, STATION_ACCESS_ROWS, STOP_TO_STATION
     BUDGET_MINUTES = args.budget
     GRID_SPACING_KM = args.pas
     GRID_STEP_M = round(GRID_SPACING_KM * 1000)
@@ -904,7 +979,7 @@ def main():
     validate_train_input(output_paths, args.nom, args.lat, args.lon, args.budget)
     sources = read_sources(output_paths['input'], args.nom, args.lat, args.lon)
     blocks = source_blocks(sources)
-    # full is the only supported mode
+    # `full` est le seul mode exposé par le CLI.
     with np.load(osrm.dataset_paths(ACCESS_SPACING_KM)['access']) as access:
         CAR_ACCESS = access['M']
         ACCESS_KEYS = access['keys']
