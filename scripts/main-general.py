@@ -1,10 +1,10 @@
 from collections import defaultdict
+from threading import Event, Thread
 from pathlib import Path
 import numpy as np
 import subprocess
 import argparse
 import datetime
-from threading import Event, Thread
 import time
 import json
 import math
@@ -44,6 +44,7 @@ def validate_inputs(step, paths):
     paths['work'].mkdir(parents=True, exist_ok=True)
 
 
+# Loading animation
 def start_spinner(message):
     stop = Event()
 

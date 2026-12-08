@@ -1,5 +1,5 @@
-from bisect import bisect_left
 from collections import defaultdict
+from bisect import bisect_left
 from pathlib import Path
 import numpy as np
 import argparse

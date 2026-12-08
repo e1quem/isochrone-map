@@ -3,10 +3,10 @@ from html import escape
 import numpy as np
 import argparse
 import base64
+import heapq
 import time
 import json
 import math
-import heapq
 import csv
 import sys
 import os

@@ -1,7 +1,7 @@
+from threading import Event, Thread
 from pathlib import Path
 import subprocess
 import argparse
-from threading import Event, Thread
 import signal
 import time
 import math

@@ -3,9 +3,9 @@ from functools import lru_cache
 from pathlib import Path
 import urllib.request
 import numpy as np
+import http.client
 import subprocess
 import threading
-import http.client
 import shutil
 import json
 import time
