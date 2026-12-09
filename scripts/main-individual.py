@@ -1,4 +1,3 @@
-from threading import Event, Thread
 from pathlib import Path
 import subprocess
 import argparse
@@ -13,40 +12,12 @@ SCRIPTS = ROOT / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 
 from individual.isochrone import cleanup_temporary_files, paths as individual_paths
-from general import osrm
+from general import console, osrm
 
 CAR_URL = os.environ.get('OSRM_CAR_URL', 'http://127.0.0.1:5012')
 
 
 # ### UTILS ###
-def start_spinner(message):
-    stop = Event()
-
-    def animate():
-        frames = '|/-\\'
-        index = 0
-        while not stop.is_set():
-            sys.stdout.write(f'\r{frames[index % len(frames)]} {message}')
-            sys.stdout.flush()
-            index += 1
-            if stop.wait(0.1):
-                break
-
-    thread = Thread(target=animate, daemon=True)
-    thread.start()
-    return stop, thread
-
-
-def stop_spinner(spinner):
-    if spinner is None:
-        return
-    stop, thread = spinner
-    stop.set()
-    thread.join()
-    sys.stdout.write('\r\033[K')
-    sys.stdout.flush()
-
-
 def parse_coord(value):
     """Parse LAT,LON et vérifie les bornes géographiques."""
     try: lat, lon = map(float, value.split(','))
@@ -79,7 +50,7 @@ def run_script(script_name, arguments, env, spinner=None, ready_path=None):
             if (
                     spinner is not None and ready_path is not None
                     and ready_path.is_file()):
-                stop_spinner(spinner)
+                console.stop_spinner(spinner)
                 spinner = None
                 ready_path.unlink(missing_ok=True)
             time.sleep(0.05)
@@ -141,7 +112,7 @@ def main():
     spinner = None
     try:
         if not args.debug and sys.stdout.isatty():
-            spinner = start_spinner('')
+            spinner = console.start_spinner('')
         car_log = ROOT / 'data' / 'temp' / 'osrm-car.log'
         car_process = osrm.start(
             CAR_URL, osrm.profile_base('car'), car_log)
@@ -160,7 +131,7 @@ def main():
         jours_started = time.perf_counter()
         run_script('general/trainTransit.py', ['sweep', *common], env)
         jours_seconds = time.perf_counter() - jours_started
-        stop_spinner(spinner)
+        console.stop_spinner(spinner)
         spinner = None
         if not args.debug:
             print(
@@ -170,7 +141,7 @@ def main():
         progress_marker = ROOT / 'data' / 'temp' / f'progress-{os.getpid()}'
         progress_marker.unlink(missing_ok=True)
         if not args.debug and sys.stdout.isatty():
-            spinner = start_spinner('')
+            spinner = console.start_spinner('')
             env['ISOCHRONE_PROGRESS_MARKER'] = str(progress_marker)
         try:
             spinner = run_script('individual/isochrone.py', [
@@ -178,7 +149,7 @@ def main():
                 '--workers', str(args.workers),
             ], env, spinner, progress_marker)
         finally:
-            stop_spinner(spinner)
+            console.stop_spinner(spinner)
             spinner = None
             progress_marker.unlink(missing_ok=True)
 
@@ -187,7 +158,7 @@ def main():
         return 130
 
     finally:
-        stop_spinner(spinner)
+        console.stop_spinner(spinner)
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         for process, log_path in reversed(services):
             osrm.stop(process, quiet=True, log_path=log_path)

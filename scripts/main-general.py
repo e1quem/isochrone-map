@@ -1,5 +1,4 @@
 from collections import defaultdict
-from threading import Event, Thread
 from pathlib import Path
 import numpy as np
 import subprocess
@@ -15,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 
-from general import osrm
+from general import console, osrm
 from general.trainTransit import BOARDING_BUFFER_MINUTES
 
 GENERAL = SCRIPTS / 'general'
@@ -49,32 +48,6 @@ def validate_inputs(step, paths):
     paths['work'].mkdir(parents=True, exist_ok=True)
 
 
-# Loading animation
-def start_spinner(message):
-    stop = Event()
-
-    def animate():
-        frames = '|/-\\'
-        index = 0
-        while not stop.wait(0.1):
-            sys.stdout.write(f'\r{frames[index % len(frames)]} {message}')
-            sys.stdout.flush()
-            index += 1
-
-    thread = Thread(target=animate, daemon=True)
-    thread.start()
-    return stop, thread
-
-def stop_spinner(spinner):
-    if spinner is None:
-        return
-    stop, thread = spinner
-    stop.set()
-    thread.join()
-    sys.stdout.write('\r\033[K')
-    sys.stdout.flush()
-
-
 def run_stage(label, arguments, env, stage_label=None, wait_for=None):
     """Exécute une étape enfant (/individual).
     """
@@ -88,22 +61,22 @@ def run_stage(label, arguments, env, stage_label=None, wait_for=None):
         process = subprocess.Popen(
             command, cwd=ROOT, env=child_env, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, bufsize=1)
-        spinner = start_spinner('Chargement du serveur...')
+        spinner = console.start_spinner('Chargement du serveur...')
         try:
             for line in process.stdout:
                 line = line.rstrip()
                 if not line:
                     continue
                 if line == wait_for:
-                    stop_spinner(spinner) # gestion visuelle du spinner
+                    console.stop_spinner(spinner)
                     spinner = None
                 elif spinner is not None:
-                    stop_spinner(spinner)
+                    console.stop_spinner(spinner)
                     spinner = None
                 print(line, flush=True)
             return_code = process.wait()
         finally:
-            stop_spinner(spinner)
+            console.stop_spinner(spinner)
         if return_code:
             raise subprocess.CalledProcessError(return_code, command)
         return

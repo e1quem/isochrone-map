@@ -1,4 +1,5 @@
-from threading import RLock
+from itertools import cycle
+from threading import Event, RLock, Thread
 from pathlib import Path
 from tqdm import tqdm
 import signal
@@ -14,6 +15,30 @@ def debug(*args, **kwargs): # prints logs
     if DEBUG:
         kwargs.setdefault('flush', True)
         print(*args, **kwargs)
+
+def start_spinner(message):
+    """Démarre une animation terminal en arrière-plan."""
+    stop = Event()
+
+    def animate():
+        for frame in cycle('|/-\\'):
+            if stop.is_set():
+                return
+            print(f'\r{frame} {message}', end='', flush=True)
+            stop.wait(0.1)
+
+    thread = Thread(target=animate, daemon=True)
+    thread.start()
+    return stop, thread
+
+def stop_spinner(spinner):
+    """Arrête l'animation et efface sa ligne."""
+    if spinner is None:
+        return
+    stop, thread = spinner
+    stop.set()
+    thread.join()
+    print('\r\033[K', end='', flush=True)
 
 def install_silent_exit():
     def exit_now(*_args):
